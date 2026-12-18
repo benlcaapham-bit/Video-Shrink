@@ -1,0 +1,13 @@
+{
+  "name": "video-shrink-backend",
+  "version": "1.0.0",
+  "description": "Video Shrink — Local Windows video compressor with GPU acceleration and QR LAN phone transfer",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4"
+  }
+}
