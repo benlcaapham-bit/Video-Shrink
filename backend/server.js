@@ -15,8 +15,11 @@ const {
   generateQrSvg,
   openNativeFileDialog,
   openFolderAndSelect,
+  openFolder,
 } = require('./services/windows');
 const { CompressionManager } = require('./services/compressor');
+const { ReceiverService } = require('./services/receiver');
+const { SocialDownloaderService } = require('./services/downloader');
 
 const PORT = Number(process.env.PORT) || 8787;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -25,13 +28,28 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const FRONTEND_DIR = path.join(ROOT_DIR, 'frontend');
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const OUTPUTS_DIR = path.join(__dirname, 'outputs');
+const RECEIVED_DIR = path.join(__dirname, 'received');
+const DOWNLOADS_DIR = path.join(__dirname, 'downloads');
+const BIN_DIR = path.join(__dirname, 'bin');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(OUTPUTS_DIR, { recursive: true });
+fs.mkdirSync(RECEIVED_DIR, { recursive: true });
+fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
 
 const manager = new CompressionManager({
   uploadsDir: UPLOADS_DIR,
   outputsDir: OUTPUTS_DIR,
+  port: PORT,
+});
+
+const receiver = new ReceiverService({
+  receivedDir: RECEIVED_DIR,
+});
+
+const downloader = new SocialDownloaderService({
+  downloadsDir: DOWNLOADS_DIR,
+  binDir: BIN_DIR,
   port: PORT,
 });
 
@@ -396,6 +414,329 @@ app.post('/api/jobs/:jobId/open-folder', async (req, res) => {
   }
 });
 
+// ============================================================================
+// 6. Phone -> PC Fast Transfer (Chuyển ảnh & video từ điện thoại lên máy tính)
+// ============================================================================
+
+// 6a. Mobile Upload Page
+app.get('/receive', (_req, res) => {
+  const phoneHtmlPath = path.join(FRONTEND_DIR, 'phone.html');
+  return res.sendFile(phoneHtmlPath, (err) => {
+    if (err && !res.headersSent) {
+      return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy trang tải lên cho điện thoại.');
+    }
+  });
+});
+
+// 6b. Receive Info (LAN URL + QR Data URL + Save Directory)
+app.get('/api/receive/info', async (_req, res) => {
+  try {
+    const lanIp = getPrimaryLanIp();
+    const receiveUrl = `http://${lanIp}:${PORT}/receive`;
+    const qrDataUrl = await generateQrDataUrl(receiveUrl);
+    return res.json({
+      ok: true,
+      lanIp,
+      port: PORT,
+      receiveUrl,
+      qrDataUrl,
+      saveDir: RECEIVED_DIR,
+    });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 6c. Raw Binary Streaming Upload (Zero RAM buffering, atomic .part -> final rename)
+app.post('/api/receive/upload', (req, res) => {
+  const rawName = req.headers['x-file-name'];
+  const headerMime = req.headers['x-file-mime'] || req.headers['content-type'];
+  const { originalName, finalName, finalPath, partPath } = receiver.prepareUpload(rawName);
+
+  const writeStream = fs.createWriteStream(partPath);
+  let aborted = false;
+  let finished = false;
+  let cleaned = false;
+
+  const cleanupPart = () => {
+    if (cleaned) return;
+    cleaned = true;
+    receiver.releaseReservation(finalName);
+    try {
+      if (fs.existsSync(partPath)) fs.unlinkSync(partPath);
+    } catch (_) {}
+  };
+
+  const handleAbort = () => {
+    if (finished || aborted) return;
+    aborted = true;
+    writeStream.destroy();
+    cleanupPart();
+  };
+
+  req.on('aborted', handleAbort);
+  req.on('close', () => {
+    if (!req.complete && !finished) {
+      handleAbort();
+    }
+  });
+  req.on('error', () => {
+    handleAbort();
+  });
+
+  writeStream.on('error', (err) => {
+    if (aborted) return;
+    aborted = true;
+    cleanupPart();
+    if (!res.headersSent) {
+      sendError(res, 500, 'UPLOAD_FAILED', `Không thể lưu tệp từ điện thoại: ${err.message}`);
+    }
+  });
+
+  writeStream.on('finish', async () => {
+    if (aborted) return;
+    finished = true;
+    try {
+      await fs.promises.rename(partPath, finalPath);
+      const file = receiver.registerUploadedFile({
+        finalName,
+        originalName,
+        finalPath,
+        headerMime,
+      });
+      receiver.releaseReservation(finalName);
+      return res.status(201).json({ ok: true, file });
+    } catch (err) {
+      cleanupPart();
+      if (!res.headersSent) {
+        return handleRouteError(res, err);
+      }
+    }
+  });
+
+  req.pipe(writeStream);
+});
+
+// 6d. List Received Files (newest first)
+app.get('/api/receive/files', (_req, res) => {
+  try {
+    return res.json({
+      ok: true,
+      saveDir: RECEIVED_DIR,
+      files: receiver.listFiles(),
+    });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 6e. SSE Real-Time Received Files Stream
+app.get('/api/receive/events', (req, res) => {
+  receiver.addSseClient(req, res);
+});
+
+// 6f. Stream Received File with Content-Type and HTTP Range Support
+app.get('/api/receive/files/:id/raw', (req, res) => {
+  const file = receiver.getFile(req.params.id);
+  if (!file) {
+    return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy tệp đã nhận.');
+  }
+
+  res.setHeader('Content-Type', file.mimeType || 'application/octet-stream');
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (req.query.download === '1' || req.query.download === 'true') {
+    res.setHeader('Content-Disposition', buildContentDisposition(file.name));
+  }
+
+  return res.sendFile(file.path, (err) => {
+    if (err && !res.headersSent) {
+      return sendError(res, 500, 'INTERNAL_ERROR', 'Không thể đọc tệp đã nhận.');
+    }
+  });
+});
+
+// 6g. Open Windows Explorer Selecting a Received File
+app.post('/api/receive/files/:id/open-folder', async (req, res) => {
+  try {
+    const file = receiver.getFile(req.params.id);
+    if (!file) {
+      return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy tệp đã nhận.');
+    }
+    await openFolderAndSelect(file.path);
+    return res.json({ ok: true, path: file.path });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 6h. Open backend/received/ Folder in Windows Explorer
+app.post('/api/receive/open-folder', async (_req, res) => {
+  try {
+    fs.mkdirSync(RECEIVED_DIR, { recursive: true });
+    await openFolder(RECEIVED_DIR);
+    return res.json({ ok: true, saveDir: RECEIVED_DIR });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 6i. Delete Received File
+app.delete('/api/receive/files/:id', (req, res) => {
+  try {
+    const deleted = receiver.deleteFile(req.params.id);
+    if (!deleted) {
+      return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy tệp đã nhận.');
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// ============================================================================
+// 7. Social Video Downloader (Facebook, TikTok, Threads)
+// ============================================================================
+
+// 7a. Downloader Status & Capabilities
+app.get('/api/social/status', async (_req, res) => {
+  try {
+    const status = await downloader.getStatus();
+    return res.json(status);
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7b. Start Social Video Download Job
+app.post('/api/social/download', async (req, res) => {
+  try {
+    const { url, quality } = req.body || {};
+    const job = await downloader.startDownload({ url, quality });
+    return res.status(201).json({ ok: true, job });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7c. List Social Download Jobs
+app.get('/api/social/jobs', (_req, res) => {
+  try {
+    return res.json({ ok: true, jobs: downloader.listJobs() });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7d. SSE Real-Time Social Downloader Events
+app.get('/api/social/events', async (req, res) => {
+  try {
+    await downloader.warmQrCodes();
+  } catch (_) {}
+  downloader.addSseClient(req, res);
+});
+
+// 7e. Cancel Active Social Download Job
+app.post('/api/social/jobs/:id/cancel', async (req, res) => {
+  try {
+    const job = await downloader.cancelJob(req.params.id);
+    if (!job) {
+      return sendError(res, 404, 'JOB_NOT_FOUND', 'Không tìm thấy tác vụ tải video này.');
+    }
+    return res.json({ ok: true, job });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7f. List Downloaded Social Video Files
+app.get('/api/social/files', async (_req, res) => {
+  try {
+    downloader.scanFiles();
+    await downloader.warmQrCodes();
+    return res.json({
+      ok: true,
+      saveDir: DOWNLOADS_DIR,
+      files: downloader.listFiles(),
+    });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7g. Stream Downloaded Social Video (Content-Type: video/mp4, attachment, HTTP Range 206)
+app.get('/api/social/files/:id/download', (req, res) => {
+  const file = downloader.getFile(req.params.id);
+  if (!file) {
+    return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy video đã tải.');
+  }
+
+  res.setHeader('Content-Type', 'video/mp4');
+  res.setHeader('Accept-Ranges', 'bytes');
+  res.setHeader('Content-Disposition', buildContentDisposition(file.name));
+
+  return res.sendFile(file.path, (err) => {
+    if (err && !res.headersSent) {
+      return sendError(res, 500, 'INTERNAL_ERROR', 'Không thể truyền tệp video xuống thiết bị.');
+    }
+  });
+});
+
+// 7h. QR Code for Downloaded Social Video (LAN Download URL)
+app.get('/api/social/files/:id/qr', async (req, res) => {
+  try {
+    const file = downloader.getFile(req.params.id);
+    if (!file) {
+      return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy video đã tải.');
+    }
+    const qrDataUrl = await downloader.ensureQrDataUrl(file);
+    return res.json({
+      ok: true,
+      lanDownloadUrl: file.lanDownloadUrl,
+      qrDataUrl,
+    });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7i. Open Windows Explorer Selecting a Downloaded Social Video
+app.post('/api/social/files/:id/open-folder', async (req, res) => {
+  try {
+    const file = downloader.getFile(req.params.id);
+    if (!file) {
+      return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy video đã tải.');
+    }
+    await openFolderAndSelect(file.path);
+    return res.json({ ok: true, path: file.path });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7j. Open backend/downloads/ Folder in Windows Explorer
+app.post('/api/social/open-folder', async (_req, res) => {
+  try {
+    fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+    await openFolder(DOWNLOADS_DIR);
+    return res.json({ ok: true, saveDir: DOWNLOADS_DIR });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7k. Delete Downloaded Social Video + Sidecar Meta
+app.delete('/api/social/files/:id', (req, res) => {
+  try {
+    const deleted = downloader.deleteFile(req.params.id);
+    if (!deleted) {
+      return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy video đã tải.');
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
 // Unknown API routes -> JSON 404
 app.use('/api', (_req, res) => {
   return sendError(res, 404, 'INVALID_INPUT', 'API endpoint không tồn tại.');
@@ -414,6 +755,8 @@ app.use((err, _req, res, _next) => {
 
 async function startServer() {
   const caps = await detectCapabilities();
+  const ytdlp = await downloader.detectYtDlp();
+  await downloader.warmQrCodes();
   const lanIp = getPrimaryLanIp();
 
   const server = app.listen(PORT, HOST, () => {
@@ -422,7 +765,9 @@ async function startServer() {
     console.log('  Video Shrink Server is running!');
     console.log(`  Local:    http://localhost:${PORT}`);
     console.log(`  LAN/WiFi: http://${lanIp}:${PORT}`);
+    console.log(`  Receive:  http://${lanIp}:${PORT}/receive`);
     console.log(`  FFmpeg:   ${caps.ffmpegVersion}`);
+    console.log(`  yt-dlp:   ${ytdlp.ytdlpAvailable ? ytdlp.ytdlpVersion : 'not found'}`);
     console.log(`  Encoder:  ${caps.recommendedEncoder} (available: ${caps.encoders.map((e) => e.id).join(', ')})`);
     console.log('====================================================');
     console.log('');

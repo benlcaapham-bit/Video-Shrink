@@ -57,6 +57,7 @@
     activeJob: null,
     resultJob: null,
     modalJob: null,
+    modalSocialFile: null,
     jobs: [],
     eventSource: null,
     pollTimer: null,
@@ -65,6 +66,22 @@
     activeUploadXhr: null,
     isPicking: false,
     isStarting: false,
+    activeTab: 'compress',
+    receiveInfo: null,
+    receiveFiles: [],
+    receiveFilter: 'all',
+    receiveEventSource: null,
+    receivePollTimer: null,
+    receiveReconnectTimer: null,
+    socialStatus: null,
+    socialQuality: 'best',
+    socialJobs: [],
+    socialFiles: [],
+    socialFilter: 'all',
+    socialEventSource: null,
+    socialPollTimer: null,
+    socialReconnectTimer: null,
+    isSocialSubmitting: false,
   };
 
   // DOM references
@@ -164,6 +181,52 @@
     qrModalDownloadBtn: document.getElementById('qrModalDownloadBtn'),
     qrModalOpenFolderBtn: document.getElementById('qrModalOpenFolderBtn'),
 
+    tabCompressBtn: document.getElementById('tabCompressBtn'),
+    tabReceiveBtn: document.getElementById('tabReceiveBtn'),
+    tabSocialBtn: document.getElementById('tabSocialBtn'),
+    receiveCountBadge: document.getElementById('receiveCountBadge'),
+    socialCountBadge: document.getElementById('socialCountBadge'),
+    compressView: document.getElementById('compressView'),
+    receiveView: document.getElementById('receiveView'),
+    socialView: document.getElementById('socialView'),
+
+    receiveLiveBadge: document.getElementById('receiveLiveBadge'),
+    receiveQrImg: document.getElementById('receiveQrImg'),
+    receiveQrPlaceholder: document.getElementById('receiveQrPlaceholder'),
+    receiveUrlInput: document.getElementById('receiveUrlInput'),
+    copyReceiveUrlBtn: document.getElementById('copyReceiveUrlBtn'),
+    receiveSaveDir: document.getElementById('receiveSaveDir'),
+    openReceiveRootBtn: document.getElementById('openReceiveRootBtn'),
+    receiveSummaryText: document.getElementById('receiveSummaryText'),
+    refreshReceiveBtn: document.getElementById('refreshReceiveBtn'),
+    receiveFilterBar: document.getElementById('receiveFilterBar'),
+    filterCountAll: document.getElementById('filterCountAll'),
+    filterCountVideo: document.getElementById('filterCountVideo'),
+    filterCountImage: document.getElementById('filterCountImage'),
+    receiveFilesList: document.getElementById('receiveFilesList'),
+
+    socialLiveBadge: document.getElementById('socialLiveBadge'),
+    socialYtdlpVersion: document.getElementById('socialYtdlpVersion'),
+    socialYtdlpAlert: document.getElementById('socialYtdlpAlert'),
+    socialDetectedBadge: document.getElementById('socialDetectedBadge'),
+    socialUrlInput: document.getElementById('socialUrlInput'),
+    socialPasteBtn: document.getElementById('socialPasteBtn'),
+    socialQualityGroup: document.getElementById('socialQualityGroup'),
+    socialDownloadBtn: document.getElementById('socialDownloadBtn'),
+    socialDownloadBtnLabel: document.getElementById('socialDownloadBtnLabel'),
+    socialSaveDir: document.getElementById('socialSaveDir'),
+    openSocialRootBtn: document.getElementById('openSocialRootBtn'),
+    socialJobsCountBadge: document.getElementById('socialJobsCountBadge'),
+    socialJobsList: document.getElementById('socialJobsList'),
+    socialSummaryText: document.getElementById('socialSummaryText'),
+    refreshSocialBtn: document.getElementById('refreshSocialBtn'),
+    socialFilterBar: document.getElementById('socialFilterBar'),
+    socialFilterCountAll: document.getElementById('socialFilterCountAll'),
+    socialFilterCountFacebook: document.getElementById('socialFilterCountFacebook'),
+    socialFilterCountTiktok: document.getElementById('socialFilterCountTiktok'),
+    socialFilterCountThreads: document.getElementById('socialFilterCountThreads'),
+    socialFilesList: document.getElementById('socialFilesList'),
+
     toastContainer: document.getElementById('toastContainer'),
   };
 
@@ -171,8 +234,26 @@
   // Theme Management
   // =========================================================================
 
+  function safeGetStorage(key) {
+    try {
+      return window.localStorage ? window.localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function safeSetStorage(key, value) {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(key, value);
+      }
+    } catch {
+      // Ignore storage errors in private mode or restricted contexts
+    }
+  }
+
   function initTheme() {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    const saved = safeGetStorage(THEME_STORAGE_KEY);
     const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
     const theme = saved === 'light' || saved === 'dark' ? saved : (prefersLight ? 'light' : 'dark');
     applyTheme(theme);
@@ -180,7 +261,7 @@
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
+    safeSetStorage(THEME_STORAGE_KEY, theme);
     if (theme === 'dark') {
       el.iconSun.classList.remove('hidden');
       el.iconMoon.classList.add('hidden');
@@ -292,19 +373,36 @@
 
   async function copyToClipboard(text, btn) {
     if (!text) return;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
+    let copied = false;
+
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      try {
         await navigator.clipboard.writeText(text);
-      } else {
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (!copied) {
+      try {
         const ta = document.createElement('textarea');
         ta.value = text;
+        ta.setAttribute('readonly', '');
         ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
+        ta.focus();
         ta.select();
-        document.execCommand('copy');
+        copied = document.execCommand('copy');
         ta.remove();
+      } catch {
+        copied = false;
       }
+    }
+
+    if (copied) {
       showToast('Đã sao chép đường dẫn tải về!', 'success', 2600);
       if (btn) {
         const orig = btn.textContent;
@@ -313,7 +411,7 @@
           btn.textContent = orig;
         }, 1800);
       }
-    } catch {
+    } else {
       showToast('Không thể sao chép tự động. Hãy chọn và copy thủ công.', 'warning');
     }
   }
@@ -589,7 +687,13 @@
 
     xhr.open('POST', '/api/upload', true);
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+    let encodedName = 'video.mp4';
+    try {
+      encodedName = encodeURIComponent(file.name || 'video.mp4');
+    } catch {
+      encodedName = encodeURIComponent(String(file.name || 'video.mp4').replace(/[\uD800-\uDFFF]/g, '_'));
+    }
+    xhr.setRequestHeader('X-File-Name', encodedName);
 
     xhr.upload.onprogress = (ev) => {
       if (!ev.lengthComputable) return;
@@ -1196,6 +1300,7 @@
 
   function openQrModal(job) {
     state.modalJob = job;
+    state.modalSocialFile = null;
     const dlHref = job.localDownloadUrl || `/api/jobs/${encodeURIComponent(job.id)}/download`;
     const lanUrl = job.downloadUrl || (window.location.origin + dlHref);
 
@@ -1213,9 +1318,1191 @@
     el.qrModal.classList.remove('hidden');
   }
 
+  async function openSocialQrModal(file) {
+    if (!file || !file.id) return;
+    state.modalJob = null;
+    state.modalSocialFile = file;
+
+    const dlHref = file.downloadUrl || `/api/social/files/${encodeURIComponent(file.id)}/download`;
+    el.qrModalFileName.textContent = file.title || file.name || 'video.mp4';
+    el.qrModalDownloadBtn.href = dlHref;
+    el.qrModalDownloadBtn.setAttribute('download', file.name || 'video.mp4');
+
+    let lanUrl = file.lanDownloadUrl || '';
+    let qrDataUrl = file.qrDataUrl || '';
+
+    if (lanUrl) {
+      el.qrModalUrl.value = lanUrl;
+    } else {
+      el.qrModalUrl.value = 'Đang tạo liên kết LAN...';
+    }
+
+    if (qrDataUrl) {
+      el.qrModalImg.src = qrDataUrl;
+    } else {
+      el.qrModalImg.removeAttribute('src');
+    }
+
+    el.qrModal.classList.remove('hidden');
+
+    if (!qrDataUrl || !lanUrl) {
+      try {
+        const data = await apiFetch(`/api/social/files/${encodeURIComponent(file.id)}/qr`);
+        if (!state.modalSocialFile || state.modalSocialFile.id !== file.id) return;
+        lanUrl = (data && data.lanDownloadUrl) || (window.location.origin + dlHref);
+        qrDataUrl = (data && data.qrDataUrl) || '';
+        file.lanDownloadUrl = lanUrl;
+        file.qrDataUrl = qrDataUrl;
+        el.qrModalUrl.value = lanUrl;
+        if (qrDataUrl) {
+          el.qrModalImg.src = qrDataUrl;
+        }
+      } catch (err) {
+        if (!state.modalSocialFile || state.modalSocialFile.id !== file.id) return;
+        el.qrModalUrl.value = window.location.origin + dlHref;
+        showToast(err.message || 'Không thể tạo mã QR.', 'error');
+      }
+    }
+  }
+
   function closeQrModal() {
     el.qrModal.classList.add('hidden');
     state.modalJob = null;
+    state.modalSocialFile = null;
+  }
+
+  // =========================================================================
+  // Tab Switching & Phone → PC Receive Feature
+  // =========================================================================
+
+  function switchTab(tabName) {
+    const target = tabName === 'receive' || tabName === 'social' ? tabName : 'compress';
+    state.activeTab = target;
+
+    const isCompress = target === 'compress';
+    const isReceive = target === 'receive';
+    const isSocial = target === 'social';
+
+    el.tabCompressBtn.classList.toggle('nav-tab--active', isCompress);
+    el.tabCompressBtn.setAttribute('aria-selected', String(isCompress));
+    el.compressView.classList.toggle('hidden', !isCompress);
+
+    el.tabReceiveBtn.classList.toggle('nav-tab--active', isReceive);
+    el.tabReceiveBtn.setAttribute('aria-selected', String(isReceive));
+    el.receiveView.classList.toggle('hidden', !isReceive);
+
+    el.tabSocialBtn.classList.toggle('nav-tab--active', isSocial);
+    el.tabSocialBtn.setAttribute('aria-selected', String(isSocial));
+    el.socialView.classList.toggle('hidden', !isSocial);
+
+    if (isReceive && !state.receiveInfo) {
+      loadReceiveInfo();
+    }
+    if (isSocial && !state.socialStatus) {
+      loadSocialStatus();
+    }
+  }
+
+  async function loadReceiveInfo() {
+    try {
+      const info = await apiFetch('/api/receive/info');
+      state.receiveInfo = info;
+
+      if (info.qrDataUrl) {
+        el.receiveQrImg.src = info.qrDataUrl;
+        el.receiveQrImg.classList.remove('hidden');
+        el.receiveQrPlaceholder.classList.add('hidden');
+      } else {
+        el.receiveQrImg.classList.add('hidden');
+        el.receiveQrPlaceholder.textContent = 'Không tạo được mã QR';
+        el.receiveQrPlaceholder.classList.remove('hidden');
+      }
+
+      if (info.receiveUrl) {
+        el.receiveUrlInput.value = info.receiveUrl;
+      }
+
+      if (info.saveDir) {
+        el.receiveSaveDir.textContent = info.saveDir;
+        el.receiveSaveDir.title = info.saveDir;
+      }
+    } catch {
+      el.receiveQrPlaceholder.textContent = 'Không kết nối được máy chủ';
+    }
+  }
+
+  async function loadReceiveFiles() {
+    try {
+      const data = await apiFetch('/api/receive/files');
+      if (data && data.saveDir) {
+        el.receiveSaveDir.textContent = data.saveDir;
+        el.receiveSaveDir.title = data.saveDir;
+      }
+      const files = Array.isArray(data && data.files) ? data.files : [];
+      state.receiveFiles = files;
+      renderReceiveFiles();
+    } catch {
+      // Ignore silent refresh error
+    }
+  }
+
+  function closeReceiveStreams() {
+    if (state.receiveEventSource) {
+      state.receiveEventSource.close();
+      state.receiveEventSource = null;
+    }
+    if (state.receivePollTimer) {
+      clearInterval(state.receivePollTimer);
+      state.receivePollTimer = null;
+    }
+    if (state.receiveReconnectTimer) {
+      clearTimeout(state.receiveReconnectTimer);
+      state.receiveReconnectTimer = null;
+    }
+  }
+
+  function startReceiveEvents() {
+    closeReceiveStreams();
+
+    if (typeof EventSource === 'undefined') {
+      startReceiveFallbackPolling();
+      return;
+    }
+
+    const es = new EventSource('/api/receive/events');
+    state.receiveEventSource = es;
+
+    es.onopen = () => {
+      el.receiveLiveBadge.textContent = 'Trực tuyến';
+      el.receiveLiveBadge.className = 'tag tag--success';
+      if (state.receivePollTimer) {
+        clearInterval(state.receivePollTimer);
+        state.receivePollTimer = null;
+      }
+    };
+
+    es.addEventListener('init', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const files = Array.isArray(data) ? data : (Array.isArray(data && data.files) ? data.files : null);
+        if (files) {
+          state.receiveFiles = files;
+          renderReceiveFiles();
+        }
+        if (data && data.saveDir) {
+          el.receiveSaveDir.textContent = data.saveDir;
+          el.receiveSaveDir.title = data.saveDir;
+        }
+      } catch {
+        // ignore malformed init payload
+      }
+    });
+
+    es.addEventListener('file_added', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const file = data && data.file ? data.file : data;
+        if (!file || !file.id) return;
+        const idx = state.receiveFiles.findIndex((f) => f.id === file.id);
+        if (idx >= 0) {
+          state.receiveFiles[idx] = file;
+        } else {
+          state.receiveFiles.unshift(file);
+        }
+        renderReceiveFiles();
+        const label = file.originalName || file.name || 'Tệp mới';
+        showToast(`Đã nhận từ điện thoại: ${label}`, 'success', 3800);
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('file_deleted', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const id = (data && (data.id || data.fileId || (data.file && data.file.id))) || null;
+        if (!id) return;
+        state.receiveFiles = state.receiveFiles.filter((f) => f.id !== id);
+        renderReceiveFiles();
+      } catch {
+        // ignore
+      }
+    });
+
+    es.onerror = () => {
+      if (state.receiveEventSource) {
+        state.receiveEventSource.close();
+        state.receiveEventSource = null;
+      }
+      el.receiveLiveBadge.textContent = 'Đồng bộ tự động';
+      el.receiveLiveBadge.className = 'tag tag--warning';
+      startReceiveFallbackPolling();
+
+      if (!state.receiveReconnectTimer) {
+        state.receiveReconnectTimer = setTimeout(() => {
+          state.receiveReconnectTimer = null;
+          startReceiveEvents();
+        }, 12000);
+      }
+    };
+  }
+
+  function startReceiveFallbackPolling() {
+    if (state.receivePollTimer) return;
+    state.receivePollTimer = setInterval(() => {
+      loadReceiveFiles();
+    }, 4000);
+  }
+
+  function setReceiveFilter(filter) {
+    state.receiveFilter = filter;
+    el.receiveFilterBar.querySelectorAll('.filter-tab').forEach((btn) => {
+      const active = btn.dataset.filter === filter;
+      btn.classList.toggle('filter-tab--active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    renderReceiveFiles();
+  }
+
+  function renderReceiveFiles() {
+    const all = state.receiveFiles || [];
+    const videos = all.filter((f) => f.kind === 'video');
+    const images = all.filter((f) => f.kind === 'image');
+
+    el.receiveCountBadge.textContent = String(all.length);
+    el.filterCountAll.textContent = String(all.length);
+    el.filterCountVideo.textContent = String(videos.length);
+    el.filterCountImage.textContent = String(images.length);
+
+    if (all.length === 0) {
+      el.receiveSummaryText.textContent = 'Chưa có tệp nào được gửi lên';
+    } else {
+      const totalBytes = all.reduce((sum, f) => sum + (Number(f.sizeBytes) || 0), 0);
+      el.receiveSummaryText.textContent = `${all.length} tệp • Tổng ${formatBytes(totalBytes)}`;
+    }
+
+    let filtered = all;
+    if (state.receiveFilter === 'video') filtered = videos;
+    else if (state.receiveFilter === 'image') filtered = images;
+
+    el.receiveFilesList.innerHTML = '';
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'receive-empty';
+      if (all.length === 0) {
+        empty.innerHTML = `
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          <strong>Chưa có ảnh hoặc video nào từ điện thoại</strong>
+          <span>Quét mã QR bên cạnh bằng điện thoại và chọn tệp để gửi lên — tệp sẽ tự động hiện tại đây ngay lập tức.</span>
+        `;
+      } else {
+        const label = state.receiveFilter === 'video' ? 'video' : 'ảnh';
+        empty.innerHTML = `
+          <strong>Không có ${label} nào trong danh sách</strong>
+          <span>Chuyển sang mục "Tất cả" để xem các tệp khác đã nhận.</span>
+        `;
+      }
+      el.receiveFilesList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((file) => {
+      const card = document.createElement('article');
+      card.className = 'recv-item';
+
+      // Media preview area
+      const media = document.createElement('div');
+      const kind = file.kind || 'other';
+      media.className = `recv-media${kind === 'video' ? ' recv-media--video' : (kind === 'other' ? ' recv-media--other' : '')}`;
+
+      if (kind === 'image' && file.previewUrl) {
+        const img = document.createElement('img');
+        img.src = file.previewUrl;
+        img.loading = 'lazy';
+        img.alt = file.originalName || file.name || 'Ảnh đã nhận';
+        media.appendChild(img);
+      } else if (kind === 'video') {
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'recv-media-icon';
+        iconWrap.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
+        media.appendChild(iconWrap);
+      } else {
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'recv-media-icon';
+        iconWrap.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path><polyline points="13 2 13 9 20 9"></polyline></svg>';
+        media.appendChild(iconWrap);
+      }
+
+      const kindBadge = document.createElement('span');
+      kindBadge.className = 'recv-kind-badge';
+      kindBadge.textContent = kind === 'video' ? 'Video' : (kind === 'image' ? 'Ảnh' : 'Tệp');
+      media.appendChild(kindBadge);
+
+      card.appendChild(media);
+
+      // Card body
+      const body = document.createElement('div');
+      body.className = 'recv-body';
+
+      const displayName = file.originalName || file.name || 'Tệp không tên';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'recv-name truncate';
+      nameEl.textContent = displayName;
+      nameEl.title = file.path || displayName;
+      body.appendChild(nameEl);
+
+      const meta = document.createElement('div');
+      meta.className = 'recv-meta mono';
+      const timeStr = formatRelativeTime(file.receivedAt);
+      meta.textContent = timeStr ? `${formatBytes(file.sizeBytes)} • ${timeStr}` : formatBytes(file.sizeBytes);
+      body.appendChild(meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'recv-actions';
+
+      if (kind === 'video') {
+        const compressNowBtn = document.createElement('button');
+        compressNowBtn.type = 'button';
+        compressNowBtn.className = 'btn btn--primary btn--sm btn--compress-now';
+        compressNowBtn.textContent = 'Nén ngay';
+        compressNowBtn.addEventListener('click', () => handleCompressReceivedVideo(file));
+        actions.appendChild(compressNowBtn);
+      }
+
+      const openFolderBtn = document.createElement('button');
+      openFolderBtn.type = 'button';
+      openFolderBtn.className = 'btn btn--secondary btn--sm';
+      openFolderBtn.textContent = 'Mở thư mục';
+      openFolderBtn.addEventListener('click', () => handleOpenReceiveFileFolder(file.id));
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn--danger btn--sm';
+      deleteBtn.textContent = 'Xóa';
+      deleteBtn.addEventListener('click', () => handleDeleteReceiveFile(file));
+
+      actions.appendChild(openFolderBtn);
+      actions.appendChild(deleteBtn);
+      body.appendChild(actions);
+
+      card.appendChild(body);
+      el.receiveFilesList.appendChild(card);
+    });
+  }
+
+  async function handleCompressReceivedVideo(file) {
+    if (!file || !file.path) {
+      showToast('Không tìm thấy đường dẫn video để nén.', 'error');
+      return;
+    }
+    switchTab('compress');
+    el.localPathInput.value = file.path;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    await handleProbePath();
+  }
+
+  async function handleOpenReceiveRootFolder() {
+    try {
+      await apiFetch('/api/receive/open-folder', { method: 'POST' });
+      showToast('Đã mở thư mục lưu tệp nhận từ điện thoại.', 'success', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleOpenReceiveFileFolder(fileId) {
+    if (!fileId) return;
+    try {
+      await apiFetch(`/api/receive/files/${encodeURIComponent(fileId)}/open-folder`, {
+        method: 'POST',
+      });
+      showToast('Đã mở thư mục chứa tệp trong Windows Explorer.', 'success', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleDeleteReceiveFile(file) {
+    if (!file || !file.id) return;
+    try {
+      await apiFetch(`/api/receive/files/${encodeURIComponent(file.id)}`, {
+        method: 'DELETE',
+      });
+      state.receiveFiles = state.receiveFiles.filter((f) => f.id !== file.id);
+      renderReceiveFiles();
+      showToast(`Đã xóa: ${file.originalName || file.name}`, 'info', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  // =========================================================================
+  // Social Video Downloader (Facebook, TikTok, Threads)
+  // =========================================================================
+
+  function detectSocialPlatform(rawUrl) {
+    const text = String(rawUrl || '').trim();
+    if (!text) return null;
+    try {
+      const normalized = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+      const u = new URL(normalized);
+      const host = u.hostname.toLowerCase().replace(/^www\./, '');
+      if (
+        host === 'facebook.com' ||
+        host.endsWith('.facebook.com') ||
+        host === 'fb.watch' ||
+        host === 'fb.com' ||
+        host.endsWith('.fb.com')
+      ) {
+        return 'facebook';
+      }
+      if (host === 'tiktok.com' || host.endsWith('.tiktok.com')) {
+        return 'tiktok';
+      }
+      if (
+        host === 'threads.net' ||
+        host.endsWith('.threads.net') ||
+        host === 'threads.com' ||
+        host.endsWith('.threads.com')
+      ) {
+        return 'threads';
+      }
+      return 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  function getPlatformMeta(platform) {
+    switch (platform) {
+      case 'facebook':
+        return { label: 'Facebook', cls: 'platform-pill--facebook' };
+      case 'tiktok':
+        return { label: 'TikTok', cls: 'platform-pill--tiktok' };
+      case 'threads':
+        return { label: 'Threads', cls: 'platform-pill--threads' };
+      default:
+        return { label: 'Khác', cls: 'platform-pill--unknown' };
+    }
+  }
+
+  function getSocialJobStatusInfo(status) {
+    switch (status) {
+      case 'queued':
+        return { text: 'Đang xếp hàng', cls: 'tag--muted', active: true };
+      case 'fetching':
+        return { text: 'Đang lấy thông tin', cls: 'tag--accent', active: true };
+      case 'downloading':
+        return { text: 'Đang tải', cls: 'tag--accent', active: true };
+      case 'merging':
+        return { text: 'Đang ghép MP4', cls: 'tag--gpu', active: true };
+      case 'completed':
+        return { text: 'Hoàn tất', cls: 'tag--success', active: false };
+      case 'failed':
+        return { text: 'Lỗi', cls: 'tag--danger', active: false };
+      case 'cancelled':
+        return { text: 'Đã hủy', cls: 'tag--muted', active: false };
+      default:
+        return { text: status || '—', cls: 'tag--muted', active: false };
+    }
+  }
+
+  function isSocialJobActive(job) {
+    if (!job) return false;
+    return (
+      job.status === 'queued' ||
+      job.status === 'fetching' ||
+      job.status === 'downloading' ||
+      job.status === 'merging'
+    );
+  }
+
+  function updateDetectedPlatformBadge() {
+    const raw = el.socialUrlInput.value.trim();
+    const detected = detectSocialPlatform(raw);
+    if (!detected) {
+      el.socialDetectedBadge.classList.add('hidden');
+      el.socialDetectedBadge.textContent = '';
+      el.socialDetectedBadge.className = 'platform-pill hidden';
+      return null;
+    }
+
+    if (detected === 'unknown') {
+      el.socialDetectedBadge.className = 'platform-pill platform-pill--unknown';
+      el.socialDetectedBadge.textContent = 'Link chưa hỗ trợ';
+      return 'unknown';
+    }
+
+    const meta = getPlatformMeta(detected);
+    el.socialDetectedBadge.className = `platform-pill ${meta.cls}`;
+    el.socialDetectedBadge.textContent = `Đã nhận diện: ${meta.label}`;
+    return detected;
+  }
+
+  function setSocialQuality(quality) {
+    const allowed = ['best', '1080', '720', '480'];
+    const next = allowed.includes(quality) ? quality : 'best';
+    state.socialQuality = next;
+    el.socialQualityGroup.querySelectorAll('.quality-pill').forEach((btn) => {
+      const active = btn.dataset.quality === next;
+      btn.classList.toggle('quality-pill--active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
+
+  function updateSocialDownloadBtnState() {
+    const ytdlpUnavailable = state.socialStatus && state.socialStatus.ytdlpAvailable === false;
+    el.socialDownloadBtn.disabled = state.isSocialSubmitting || Boolean(ytdlpUnavailable);
+    if (state.isSocialSubmitting) {
+      el.socialDownloadBtnLabel.textContent = 'Đang gửi yêu cầu tải...';
+    } else if (ytdlpUnavailable) {
+      el.socialDownloadBtnLabel.textContent = 'Cần cài đặt yt-dlp để tải';
+    } else {
+      el.socialDownloadBtnLabel.textContent = 'Tải video ngay';
+    }
+  }
+
+  async function loadSocialStatus() {
+    try {
+      const status = await apiFetch('/api/social/status');
+      state.socialStatus = status;
+
+      if (status && status.saveDir) {
+        el.socialSaveDir.textContent = status.saveDir;
+        el.socialSaveDir.title = status.saveDir;
+      }
+
+      if (status && status.ytdlpAvailable === false) {
+        el.socialYtdlpAlert.classList.remove('hidden');
+        el.socialYtdlpVersion.classList.add('hidden');
+      } else {
+        el.socialYtdlpAlert.classList.add('hidden');
+        if (status && status.ytdlpVersion) {
+          el.socialYtdlpVersion.textContent = `yt-dlp ${status.ytdlpVersion}`;
+          el.socialYtdlpVersion.classList.remove('hidden');
+        }
+      }
+
+      updateSocialDownloadBtnState();
+    } catch {
+      // Silent fail on background status check
+    }
+  }
+
+  async function loadSocialJobs() {
+    try {
+      const data = await apiFetch('/api/social/jobs');
+      const jobs = Array.isArray(data && data.jobs) ? data.jobs : [];
+      state.socialJobs = jobs;
+      renderSocialJobs();
+    } catch {
+      // Ignore silent refresh error
+    }
+  }
+
+  async function loadSocialFiles() {
+    try {
+      const data = await apiFetch('/api/social/files');
+      if (data && data.saveDir) {
+        el.socialSaveDir.textContent = data.saveDir;
+        el.socialSaveDir.title = data.saveDir;
+      }
+      const files = Array.isArray(data && data.files) ? data.files : [];
+      state.socialFiles = files;
+      renderSocialFiles();
+    } catch {
+      // Ignore silent refresh error
+    }
+  }
+
+  function closeSocialStreams() {
+    if (state.socialEventSource) {
+      state.socialEventSource.close();
+      state.socialEventSource = null;
+    }
+    if (state.socialPollTimer) {
+      clearInterval(state.socialPollTimer);
+      state.socialPollTimer = null;
+    }
+    if (state.socialReconnectTimer) {
+      clearTimeout(state.socialReconnectTimer);
+      state.socialReconnectTimer = null;
+    }
+  }
+
+  function startSocialEvents() {
+    closeSocialStreams();
+
+    if (typeof EventSource === 'undefined') {
+      startSocialFallbackPolling();
+      return;
+    }
+
+    const es = new EventSource('/api/social/events');
+    state.socialEventSource = es;
+
+    es.onopen = () => {
+      el.socialLiveBadge.textContent = 'Trực tuyến';
+      el.socialLiveBadge.className = 'tag tag--success';
+      if (state.socialPollTimer) {
+        clearInterval(state.socialPollTimer);
+        state.socialPollTimer = null;
+      }
+    };
+
+    es.addEventListener('init', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        if (data && data.saveDir) {
+          el.socialSaveDir.textContent = data.saveDir;
+          el.socialSaveDir.title = data.saveDir;
+        }
+        if (data && Array.isArray(data.jobs)) {
+          state.socialJobs = data.jobs;
+          renderSocialJobs();
+        }
+        if (data && Array.isArray(data.files)) {
+          state.socialFiles = data.files;
+          renderSocialFiles();
+        }
+      } catch {
+        // ignore malformed init payload
+      }
+    });
+
+    es.addEventListener('job_update', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const job = data && data.job ? data.job : data;
+        if (!job || !job.id) return;
+
+        const prev = state.socialJobs.find((j) => j.id === job.id);
+        const prevStatus = prev ? prev.status : null;
+
+        const idx = state.socialJobs.findIndex((j) => j.id === job.id);
+        if (idx >= 0) {
+          state.socialJobs[idx] = job;
+        } else {
+          state.socialJobs.unshift(job);
+        }
+        renderSocialJobs();
+
+        if (prevStatus !== job.status) {
+          if (job.status === 'completed') {
+            const label = job.title || (job.file && job.file.name) || 'video';
+            showToast(`Tải xong: ${label}`, 'success', 4200);
+          } else if (job.status === 'failed') {
+            showToast(job.error || 'Tải video thất bại.', 'error', 5500);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('file_added', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const file = data && data.file ? data.file : data;
+        if (!file || !file.id) return;
+        const idx = state.socialFiles.findIndex((f) => f.id === file.id);
+        if (idx >= 0) {
+          state.socialFiles[idx] = file;
+        } else {
+          state.socialFiles.unshift(file);
+        }
+        renderSocialFiles();
+      } catch {
+        // ignore
+      }
+    });
+
+    es.addEventListener('file_deleted', (ev) => {
+      try {
+        const data = JSON.parse(ev.data);
+        const id = (data && (data.id || data.fileId || (data.file && data.file.id))) || null;
+        if (!id) return;
+        state.socialFiles = state.socialFiles.filter((f) => f.id !== id);
+        renderSocialFiles();
+      } catch {
+        // ignore
+      }
+    });
+
+    es.onerror = () => {
+      if (state.socialEventSource) {
+        state.socialEventSource.close();
+        state.socialEventSource = null;
+      }
+      el.socialLiveBadge.textContent = 'Đồng bộ tự động';
+      el.socialLiveBadge.className = 'tag tag--warning';
+      startSocialFallbackPolling();
+
+      if (!state.socialReconnectTimer) {
+        state.socialReconnectTimer = setTimeout(() => {
+          state.socialReconnectTimer = null;
+          startSocialEvents();
+        }, 12000);
+      }
+    };
+  }
+
+  function startSocialFallbackPolling() {
+    if (state.socialPollTimer) return;
+    state.socialPollTimer = setInterval(() => {
+      loadSocialJobs();
+      loadSocialFiles();
+    }, 3500);
+  }
+
+  async function handleSocialPaste() {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          el.socialUrlInput.value = text.trim();
+          updateDetectedPlatformBadge();
+          el.socialUrlInput.focus();
+          showToast('Đã dán link từ bộ nhớ tạm.', 'success', 2000);
+          return;
+        }
+        showToast('Bộ nhớ tạm đang trống.', 'info', 2200);
+        el.socialUrlInput.focus();
+        return;
+      } catch {
+        // Fall through to manual paste toast
+      }
+    }
+    el.socialUrlInput.focus();
+    showToast('Trình duyệt không cho đọc clipboard tự động — hãy nhấn Ctrl+V vào ô nhập link.', 'warning', 3800);
+  }
+
+  async function handleStartSocialDownload() {
+    if (state.isSocialSubmitting) return;
+    if (state.socialStatus && state.socialStatus.ytdlpAvailable === false) {
+      showToast('Chưa cài đặt yt-dlp trên máy chủ.', 'error');
+      return;
+    }
+
+    const url = el.socialUrlInput.value.trim();
+    if (!url) {
+      showToast('Vui lòng dán link video Facebook, TikTok hoặc Threads.', 'warning');
+      el.socialUrlInput.focus();
+      return;
+    }
+
+    const detected = detectSocialPlatform(url);
+    if (detected === 'unknown') {
+      showToast('Chỉ hỗ trợ link từ Facebook, TikTok hoặc Threads.', 'warning');
+      el.socialUrlInput.focus();
+      return;
+    }
+
+    state.isSocialSubmitting = true;
+    updateSocialDownloadBtnState();
+
+    try {
+      const data = await apiFetch('/api/social/download', {
+        method: 'POST',
+        body: JSON.stringify({
+          url,
+          quality: state.socialQuality,
+        }),
+      });
+
+      if (data && data.job) {
+        const idx = state.socialJobs.findIndex((j) => j.id === data.job.id);
+        if (idx >= 0) {
+          state.socialJobs[idx] = data.job;
+        } else {
+          state.socialJobs.unshift(data.job);
+        }
+        renderSocialJobs();
+        el.socialUrlInput.value = '';
+        updateDetectedPlatformBadge();
+        showToast('Đã thêm video vào hàng đợi tải xuống.', 'success', 2800);
+      }
+    } catch (err) {
+      showToast(err.message || 'Không thể bắt đầu tải video.', 'error', 5000);
+    } finally {
+      state.isSocialSubmitting = false;
+      updateSocialDownloadBtnState();
+    }
+  }
+
+  async function handleCancelSocialJob(jobId) {
+    if (!jobId) return;
+    try {
+      const data = await apiFetch(`/api/social/jobs/${encodeURIComponent(jobId)}/cancel`, {
+        method: 'POST',
+      });
+      if (data && data.job) {
+        const idx = state.socialJobs.findIndex((j) => j.id === data.job.id);
+        if (idx >= 0) {
+          state.socialJobs[idx] = data.job;
+        }
+        renderSocialJobs();
+      }
+      showToast('Đã hủy tác vụ tải video.', 'info', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  function renderSocialJobs() {
+    const jobs = state.socialJobs || [];
+    const activeCount = jobs.filter((j) => isSocialJobActive(j)).length;
+    el.socialJobsCountBadge.textContent = activeCount > 0 ? `${activeCount} đang tải` : String(jobs.length);
+    el.socialJobsCountBadge.className = activeCount > 0 ? 'tag tag--accent mono' : 'tag tag--muted mono';
+
+    el.socialJobsList.innerHTML = '';
+
+    if (jobs.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'history-empty';
+      empty.textContent = 'Chưa có tác vụ tải nào. Dán link phía trên để bắt đầu tải video.';
+      el.socialJobsList.appendChild(empty);
+      return;
+    }
+
+    jobs.slice(0, 12).forEach((job) => {
+      const statusInfo = getSocialJobStatusInfo(job.status);
+      const platformMeta = getPlatformMeta(job.platform);
+      const pct = Math.max(0, Math.min(100, Number(job.percent || (job.status === 'completed' ? 100 : 0))));
+
+      const item = document.createElement('div');
+      item.className = `social-job-item${statusInfo.active ? ' social-job-item--active' : ''}${job.status === 'failed' ? ' social-job-item--failed' : ''}`;
+
+      const top = document.createElement('div');
+      top.className = 'social-job-top';
+
+      const badges = document.createElement('div');
+      badges.className = 'social-job-badges';
+
+      const platBadge = document.createElement('span');
+      platBadge.className = `platform-pill ${platformMeta.cls}`;
+      platBadge.textContent = platformMeta.label;
+      badges.appendChild(platBadge);
+
+      if (job.quality) {
+        const qTag = document.createElement('span');
+        qTag.className = 'tag tag--muted mono';
+        qTag.textContent = job.quality === 'best' ? 'Cao nhất' : `${job.quality}p`;
+        badges.appendChild(qTag);
+      }
+
+      const stBadge = document.createElement('span');
+      stBadge.className = `tag ${statusInfo.cls}`;
+      stBadge.textContent = statusInfo.text;
+
+      top.appendChild(badges);
+      top.appendChild(stBadge);
+      item.appendChild(top);
+
+      const title = document.createElement('div');
+      title.className = 'social-job-title truncate';
+      title.textContent = job.title || (job.file && (job.file.title || job.file.name)) || job.url || job.id;
+      title.title = job.title || job.url || '';
+      item.appendChild(title);
+
+      // Progress track
+      const track = document.createElement('div');
+      track.className = 'progress-track progress-track--sm';
+      const fill = document.createElement('div');
+      fill.className = `progress-fill${statusInfo.active ? ' progress-fill--animated' : ''}`;
+      fill.style.width = `${pct}%`;
+      track.appendChild(fill);
+      item.appendChild(track);
+
+      // Metrics row
+      const progressRow = document.createElement('div');
+      progressRow.className = 'social-job-progress-row mono';
+
+      const metrics = document.createElement('div');
+      metrics.className = 'social-job-metrics';
+
+      const pctSpan = document.createElement('span');
+      pctSpan.textContent = `${pct.toFixed(pct === 100 || pct === 0 ? 0 : 1)}%`;
+      metrics.appendChild(pctSpan);
+
+      if (job.speed) {
+        const spdSpan = document.createElement('span');
+        spdSpan.textContent = `• ${job.speed}`;
+        metrics.appendChild(spdSpan);
+      }
+
+      if (job.eta && statusInfo.active) {
+        const etaSpan = document.createElement('span');
+        etaSpan.textContent = `• ETA ${job.eta}`;
+        metrics.appendChild(etaSpan);
+      }
+
+      if (job.totalSizeText) {
+        const szSpan = document.createElement('span');
+        szSpan.textContent = `• ${job.totalSizeText}`;
+        metrics.appendChild(szSpan);
+      }
+
+      progressRow.appendChild(metrics);
+
+      const timeStr = formatRelativeTime(job.updatedAt || job.createdAt);
+      if (timeStr) {
+        const timeSpan = document.createElement('span');
+        timeSpan.textContent = timeStr;
+        progressRow.appendChild(timeSpan);
+      }
+
+      item.appendChild(progressRow);
+
+      if (job.status === 'failed' && job.error) {
+        const errBox = document.createElement('div');
+        errBox.className = 'social-job-error';
+        errBox.textContent = job.error;
+        item.appendChild(errBox);
+      }
+
+      if (statusInfo.active) {
+        const actions = document.createElement('div');
+        actions.className = 'social-job-actions';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn--danger btn--sm';
+        cancelBtn.textContent = 'Hủy';
+        cancelBtn.addEventListener('click', () => {
+          cancelBtn.disabled = true;
+          handleCancelSocialJob(job.id);
+        });
+        actions.appendChild(cancelBtn);
+        item.appendChild(actions);
+      }
+
+      el.socialJobsList.appendChild(item);
+    });
+  }
+
+  function setSocialFilter(filter) {
+    state.socialFilter = filter;
+    el.socialFilterBar.querySelectorAll('.filter-tab').forEach((btn) => {
+      const active = btn.dataset.filter === filter;
+      btn.classList.toggle('filter-tab--active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    renderSocialFiles();
+  }
+
+  function renderSocialFiles() {
+    const all = state.socialFiles || [];
+    const fb = all.filter((f) => f.platform === 'facebook');
+    const tt = all.filter((f) => f.platform === 'tiktok');
+    const th = all.filter((f) => f.platform === 'threads');
+
+    el.socialCountBadge.textContent = String(all.length);
+    el.socialFilterCountAll.textContent = String(all.length);
+    el.socialFilterCountFacebook.textContent = String(fb.length);
+    el.socialFilterCountTiktok.textContent = String(tt.length);
+    el.socialFilterCountThreads.textContent = String(th.length);
+
+    if (all.length === 0) {
+      el.socialSummaryText.textContent = 'Chưa có video nào được tải về';
+    } else {
+      const totalBytes = all.reduce((sum, f) => sum + (Number(f.sizeBytes) || 0), 0);
+      el.socialSummaryText.textContent = `${all.length} video • Tổng ${formatBytes(totalBytes)}`;
+    }
+
+    let filtered = all;
+    if (state.socialFilter === 'facebook') filtered = fb;
+    else if (state.socialFilter === 'tiktok') filtered = tt;
+    else if (state.socialFilter === 'threads') filtered = th;
+
+    el.socialFilesList.innerHTML = '';
+
+    if (filtered.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'receive-empty';
+      if (all.length === 0) {
+        empty.innerHTML = `
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="23 7 16 12 23 17 23 7" />
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+          </svg>
+          <strong>Chưa có video nào được tải từ link</strong>
+          <span>Dán link Facebook, TikTok hoặc Threads ở bên trái để tải MP4 về máy — sau đó có thể nén ngay hoặc quét QR gửi sang điện thoại.</span>
+        `;
+      } else {
+        const platLabel = getPlatformMeta(state.socialFilter).label;
+        empty.innerHTML = `
+          <strong>Chưa có video ${platLabel} nào</strong>
+          <span>Chuyển sang mục "Tất cả" để xem các video đã tải từ nền tảng khác.</span>
+        `;
+      }
+      el.socialFilesList.appendChild(empty);
+      return;
+    }
+
+    filtered.forEach((file) => {
+      const card = document.createElement('article');
+      card.className = 'social-file-card';
+
+      // Thumbnail area
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'social-file-thumb';
+
+      const appendFallbackIcon = () => {
+        const iconWrap = document.createElement('div');
+        iconWrap.className = 'recv-media-icon';
+        iconWrap.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
+        thumbWrap.appendChild(iconWrap);
+      };
+
+      if (file.thumbnail) {
+        const img = document.createElement('img');
+        img.src = file.thumbnail;
+        img.loading = 'lazy';
+        img.alt = file.title || file.name || 'Video thumbnail';
+        img.onerror = () => {
+          img.remove();
+          appendFallbackIcon();
+        };
+        thumbWrap.appendChild(img);
+      } else {
+        appendFallbackIcon();
+      }
+
+      const platMeta = getPlatformMeta(file.platform);
+      const platPill = document.createElement('span');
+      platPill.className = `platform-pill ${platMeta.cls} social-thumb-platform`;
+      platPill.textContent = platMeta.label;
+      thumbWrap.appendChild(platPill);
+
+      if (file.durationSec !== null && file.durationSec !== undefined && Number(file.durationSec) > 0) {
+        const durBadge = document.createElement('span');
+        durBadge.className = 'social-thumb-duration mono';
+        durBadge.textContent = formatDuration(file.durationSec);
+        thumbWrap.appendChild(durBadge);
+      }
+
+      card.appendChild(thumbWrap);
+
+      // Body
+      const body = document.createElement('div');
+      body.className = 'social-file-body';
+
+      const displayTitle = file.title || file.name || 'video.mp4';
+      const titleEl = document.createElement('div');
+      titleEl.className = 'social-file-title';
+      titleEl.textContent = displayTitle;
+      titleEl.title = file.path || displayTitle;
+      body.appendChild(titleEl);
+
+      const metaParts = [formatBytes(file.sizeBytes)];
+      if (file.durationSec !== null && file.durationSec !== undefined && Number(file.durationSec) > 0) {
+        metaParts.push(formatDuration(file.durationSec));
+      }
+      const timeStr = formatRelativeTime(file.downloadedAt);
+      if (timeStr) {
+        metaParts.push(timeStr);
+      }
+      const metaEl = document.createElement('div');
+      metaEl.className = 'social-file-meta mono';
+      metaEl.textContent = metaParts.join(' • ');
+      body.appendChild(metaEl);
+
+      // Action buttons
+      const actions = document.createElement('div');
+      actions.className = 'social-file-actions';
+
+      const compressNowBtn = document.createElement('button');
+      compressNowBtn.type = 'button';
+      compressNowBtn.className = 'btn btn--primary btn--sm btn--compress-now';
+      compressNowBtn.textContent = 'Nén ngay';
+      compressNowBtn.addEventListener('click', () => handleCompressSocialVideo(file));
+
+      const qrBtn = document.createElement('button');
+      qrBtn.type = 'button';
+      qrBtn.className = 'btn btn--secondary btn--sm btn--qr-send';
+      qrBtn.textContent = 'QR gửi ĐT';
+      qrBtn.addEventListener('click', () => openSocialQrModal(file));
+
+      const openFolderBtn = document.createElement('button');
+      openFolderBtn.type = 'button';
+      openFolderBtn.className = 'btn btn--secondary btn--sm';
+      openFolderBtn.textContent = 'Mở thư mục';
+      openFolderBtn.addEventListener('click', () => handleOpenSocialFileFolder(file.id));
+
+      const dlHref = file.downloadUrl || `/api/social/files/${encodeURIComponent(file.id)}/download`;
+      const dlBtn = document.createElement('a');
+      dlBtn.className = 'btn btn--secondary btn--sm';
+      dlBtn.href = dlHref;
+      dlBtn.setAttribute('download', file.name || 'video.mp4');
+      dlBtn.textContent = 'Tải về';
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn btn--danger btn--sm';
+      deleteBtn.textContent = 'Xóa';
+      deleteBtn.addEventListener('click', () => handleDeleteSocialFile(file));
+
+      actions.appendChild(compressNowBtn);
+      actions.appendChild(qrBtn);
+      actions.appendChild(openFolderBtn);
+      actions.appendChild(dlBtn);
+      actions.appendChild(deleteBtn);
+
+      body.appendChild(actions);
+      card.appendChild(body);
+      el.socialFilesList.appendChild(card);
+    });
+  }
+
+  async function handleCompressSocialVideo(file) {
+    if (!file || !file.path) {
+      showToast('Không tìm thấy đường dẫn video để nén.', 'error');
+      return;
+    }
+    switchTab('compress');
+    el.localPathInput.value = file.path;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    await handleProbePath();
+  }
+
+  async function handleOpenSocialRootFolder() {
+    try {
+      await apiFetch('/api/social/open-folder', { method: 'POST' });
+      showToast('Đã mở thư mục tải video trong Windows Explorer.', 'success', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleOpenSocialFileFolder(fileId) {
+    if (!fileId) return;
+    try {
+      await apiFetch(`/api/social/files/${encodeURIComponent(fileId)}/open-folder`, {
+        method: 'POST',
+      });
+      showToast('Đã mở thư mục chứa video trong Windows Explorer.', 'success', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleDeleteSocialFile(file) {
+    if (!file || !file.id) return;
+    try {
+      await apiFetch(`/api/social/files/${encodeURIComponent(file.id)}`, {
+        method: 'DELETE',
+      });
+      state.socialFiles = state.socialFiles.filter((f) => f.id !== file.id);
+      renderSocialFiles();
+      showToast(`Đã xóa: ${file.title || file.name}`, 'info', 2600);
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   }
 
   // =========================================================================
@@ -1235,7 +2522,10 @@
     });
 
     // Dropzone click & drag-and-drop
-    el.dropzone.addEventListener('click', () => el.fileUploadInput.click());
+    el.dropzone.addEventListener('click', (e) => {
+      if (e.target === el.fileUploadInput) return;
+      el.fileUploadInput.click();
+    });
     el.dropzone.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -1244,9 +2534,14 @@
     });
 
     el.fileUploadInput.addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
+      const files = Array.from((e.target && e.target.files) || []);
+      const file = files[0];
       if (file) handleUploadFile(file);
-      e.target.value = '';
+      try {
+        e.target.value = '';
+      } catch {
+        // ignore
+      }
     });
 
     ['dragenter', 'dragover'].forEach((evt) => {
@@ -1336,7 +2631,55 @@
       copyToClipboard(el.qrModalUrl.value, el.qrModalCopyBtn);
     });
     el.qrModalOpenFolderBtn.addEventListener('click', () => {
-      if (state.modalJob) openJobFolder(state.modalJob.id);
+      if (state.modalJob) {
+        openJobFolder(state.modalJob.id);
+      } else if (state.modalSocialFile) {
+        handleOpenSocialFileFolder(state.modalSocialFile.id);
+      }
+    });
+
+    // Top view tabs
+    el.tabCompressBtn.addEventListener('click', () => switchTab('compress'));
+    el.tabReceiveBtn.addEventListener('click', () => switchTab('receive'));
+    el.tabSocialBtn.addEventListener('click', () => switchTab('social'));
+
+    // Phone → PC receive controls
+    el.copyReceiveUrlBtn.addEventListener('click', () => {
+      copyToClipboard(el.receiveUrlInput.value, el.copyReceiveUrlBtn);
+    });
+    el.openReceiveRootBtn.addEventListener('click', handleOpenReceiveRootFolder);
+    el.refreshReceiveBtn.addEventListener('click', () => {
+      loadReceiveInfo();
+      loadReceiveFiles();
+    });
+    el.receiveFilterBar.querySelectorAll('.filter-tab').forEach((btn) => {
+      btn.addEventListener('click', () => setReceiveFilter(btn.dataset.filter || 'all'));
+    });
+
+    // Social Video Downloader controls
+    el.socialUrlInput.addEventListener('input', updateDetectedPlatformBadge);
+    el.socialUrlInput.addEventListener('paste', () => {
+      setTimeout(updateDetectedPlatformBadge, 0);
+    });
+    el.socialUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleStartSocialDownload();
+      }
+    });
+    el.socialPasteBtn.addEventListener('click', handleSocialPaste);
+    el.socialQualityGroup.querySelectorAll('.quality-pill').forEach((btn) => {
+      btn.addEventListener('click', () => setSocialQuality(btn.dataset.quality || 'best'));
+    });
+    el.socialDownloadBtn.addEventListener('click', handleStartSocialDownload);
+    el.openSocialRootBtn.addEventListener('click', handleOpenSocialRootFolder);
+    el.refreshSocialBtn.addEventListener('click', () => {
+      loadSocialStatus();
+      loadSocialJobs();
+      loadSocialFiles();
+    });
+    el.socialFilterBar.querySelectorAll('.filter-tab').forEach((btn) => {
+      btn.addEventListener('click', () => setSocialFilter(btn.dataset.filter || 'all'));
     });
   }
 
@@ -1350,6 +2693,13 @@
     renderPresets();
     loadSystemInfo();
     loadJobsHistory();
+    loadReceiveInfo();
+    loadReceiveFiles();
+    startReceiveEvents();
+    loadSocialStatus();
+    loadSocialJobs();
+    loadSocialFiles();
+    startSocialEvents();
   }
 
   if (document.readyState === 'loading') {

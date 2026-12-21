@@ -7,6 +7,11 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 backend/outputs/*
 !backend/outputs/.gitkeep
+backend/received/*
+!backend/received/.gitkeep
+backend/downloads/*
+!backend/downloads/.gitkeep
+backend/bin/*.exe
 
 # Logs & OS files
 *.log

@@ -60,8 +60,60 @@
       </div>
     </header>
 
-    <!-- Main Layout -->
-    <main class="main-grid">
+    <!-- Primary View Navigation Tabs -->
+    <nav class="nav-tabs-bar" aria-label="Chuyển đổi chức năng">
+      <div class="nav-tabs-inner" role="tablist">
+        <button
+          id="tabCompressBtn"
+          class="nav-tab nav-tab--active"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="compressView"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+          </svg>
+          <span>Nén Video (&lt;500MB)</span>
+        </button>
+
+        <button
+          id="tabReceiveBtn"
+          class="nav-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="receiveView"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+            <line x1="12" y1="18" x2="12.01" y2="18" />
+          </svg>
+          <span>Nhận từ điện thoại</span>
+          <span id="receiveCountBadge" class="tab-badge mono">0</span>
+        </button>
+
+        <button
+          id="tabSocialBtn"
+          class="nav-tab"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="socialView"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span>Tải từ Link</span>
+          <span class="nav-tab-sub">FB · TikTok · Threads</span>
+          <span id="socialCountBadge" class="tab-badge mono">0</span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Main Layout: Compressor View -->
+    <main id="compressView" class="main-grid" role="tabpanel" aria-labelledby="tabCompressBtn">
       <!-- LEFT COLUMN: Source + Video Info + Presets & Settings -->
       <div class="col-primary">
         <!-- Step 1: Select Video -->
@@ -441,6 +493,261 @@
 
           <div id="historyList" class="history-list">
             <div class="history-empty">Chưa có video nào được nén trong phiên này.</div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Main Layout: Phone → PC Receive View -->
+    <main id="receiveView" class="receive-grid hidden" role="tabpanel" aria-labelledby="tabReceiveBtn">
+      <!-- LEFT COLUMN: QR Code & Connection Info -->
+      <div class="receive-col-qr">
+        <section class="card receive-qr-card" aria-labelledby="section-receive-qr-title">
+          <div class="card-header">
+            <div class="step-title">
+              <span class="step-num">QR</span>
+              <h2 id="section-receive-qr-title">Gửi từ điện thoại lên PC</h2>
+            </div>
+            <span id="receiveLiveBadge" class="tag tag--muted">Đang kết nối...</span>
+          </div>
+
+          <div class="receive-qr-stage">
+            <div class="qr-frame qr-frame--receive">
+              <img id="receiveQrImg" class="hidden" src="" alt="Mã QR mở trang gửi ảnh và video từ điện thoại lên máy tính" />
+              <span id="receiveQrPlaceholder" class="qr-placeholder">Đang tạo mã QR...</span>
+            </div>
+            <p class="receive-qr-caption">Mở Camera điện thoại hoặc Zalo (cùng mạng Wi-Fi) và quét mã QR này để chọn nhiều ảnh &amp; video gửi thẳng lên máy tính.</p>
+          </div>
+
+          <div class="receive-field">
+            <label for="receiveUrlInput" class="field-label">Đường dẫn truy cập trên điện thoại (Wi-Fi LAN)</label>
+            <div class="copy-link-row">
+              <input id="receiveUrlInput" class="input input--sm mono" type="text" readonly value="" placeholder="Đang lấy địa chỉ LAN..." />
+              <button id="copyReceiveUrlBtn" class="btn btn--secondary btn--sm" type="button">Sao chép</button>
+            </div>
+          </div>
+
+          <div class="receive-field">
+            <span class="field-label">Thư mục lưu trên máy tính</span>
+            <div class="receive-dir-box">
+              <p id="receiveSaveDir" class="video-path truncate" title="">—</p>
+              <button id="openReceiveRootBtn" class="btn btn--primary btn--sm" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>Mở thư mục lưu</span>
+              </button>
+            </div>
+          </div>
+
+          <ul class="hint-list receive-tips">
+            <li>Gửi trực tiếp qua Wi-Fi nội bộ — không giảm chất lượng, không giới hạn dung lượng</li>
+            <li>Video gửi từ điện thoại có thể bấm <strong>Nén ngay</strong> trong 1 chạm</li>
+          </ul>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: Real-Time Received Files Gallery -->
+      <div class="receive-col-files">
+        <section class="card" aria-labelledby="section-receive-files-title">
+          <div class="card-header receive-files-header">
+            <div>
+              <h2 id="section-receive-files-title">Ảnh &amp; Video đã nhận</h2>
+              <p id="receiveSummaryText" class="receive-summary muted">Chưa có tệp nào được gửi lên</p>
+            </div>
+            <button id="refreshReceiveBtn" class="btn-link" type="button">Làm mới</button>
+          </div>
+
+          <!-- Filter Tabs -->
+          <div id="receiveFilterBar" class="filter-tabs" role="tablist" aria-label="Lọc tệp đã nhận">
+            <button class="filter-tab filter-tab--active" type="button" data-filter="all" role="tab" aria-selected="true">
+              <span>Tất cả</span>
+              <span id="filterCountAll" class="filter-count mono">0</span>
+            </button>
+            <button class="filter-tab" type="button" data-filter="video" role="tab" aria-selected="false">
+              <span>Video</span>
+              <span id="filterCountVideo" class="filter-count mono">0</span>
+            </button>
+            <button class="filter-tab" type="button" data-filter="image" role="tab" aria-selected="false">
+              <span>Ảnh</span>
+              <span id="filterCountImage" class="filter-count mono">0</span>
+            </button>
+          </div>
+
+          <!-- Files Gallery -->
+          <div id="receiveFilesList" class="receive-files-grid">
+            <div class="receive-empty">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <strong>Chưa có ảnh hoặc video nào từ điện thoại</strong>
+              <span>Quét mã QR bên cạnh bằng điện thoại và chọn tệp để gửi lên — tệp sẽ tự động hiện tại đây ngay lập tức.</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Main Layout: Social Video Downloader View -->
+    <main id="socialView" class="social-grid hidden" role="tabpanel" aria-labelledby="tabSocialBtn">
+      <!-- LEFT COLUMN: Link Input + Active Downloads / Queue -->
+      <div class="social-col-controls">
+        <!-- Link Input Card -->
+        <section class="card" aria-labelledby="section-social-input-title">
+          <div class="card-header">
+            <div class="step-title">
+              <span class="step-num">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+              </span>
+              <h2 id="section-social-input-title">Tải video từ Link</h2>
+            </div>
+            <span id="socialLiveBadge" class="tag tag--muted">Đang kết nối...</span>
+          </div>
+
+          <!-- Supported Platforms Strip -->
+          <div class="social-platforms-strip" aria-label="Nền tảng hỗ trợ">
+            <span class="platform-pill platform-pill--facebook">Facebook</span>
+            <span class="platform-pill platform-pill--tiktok">TikTok</span>
+            <span class="platform-pill platform-pill--threads">Threads</span>
+            <span id="socialYtdlpVersion" class="social-engine-ver mono muted hidden"></span>
+          </div>
+
+          <!-- yt-dlp Unavailable Alert -->
+          <div id="socialYtdlpAlert" class="alert alert--warning hidden" role="status">
+            <strong>Chưa tìm thấy yt-dlp trên máy.</strong> Vui lòng cài đặt <code>yt-dlp</code> (và thêm vào PATH) rồi khởi động lại ứng dụng để tải video từ Facebook, TikTok, Threads.
+          </div>
+
+          <!-- URL Input + Paste -->
+          <div class="social-field">
+            <div class="social-label-row">
+              <label for="socialUrlInput" class="field-label">Đường dẫn video</label>
+              <span id="socialDetectedBadge" class="platform-pill hidden"></span>
+            </div>
+            <div class="social-url-row">
+              <input
+                id="socialUrlInput"
+                class="input"
+                type="url"
+                placeholder="Dán link bài viết Facebook, TikTok hoặc Threads..."
+                autocomplete="off"
+                spellcheck="false"
+              />
+              <button id="socialPasteBtn" class="btn btn--secondary" type="button" title="Dán link từ bộ nhớ tạm">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                  <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                </svg>
+                <span>Dán</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Quality Selector Pills -->
+          <div class="social-field">
+            <span class="field-label">Chất lượng tải về</span>
+            <div id="socialQualityGroup" class="quality-pills" role="radiogroup" aria-label="Chọn chất lượng video">
+              <button class="quality-pill quality-pill--active" type="button" data-quality="best" role="radio" aria-checked="true">
+                Cao nhất (MP4)
+              </button>
+              <button class="quality-pill" type="button" data-quality="1080" role="radio" aria-checked="false">
+                1080p
+              </button>
+              <button class="quality-pill" type="button" data-quality="720" role="radio" aria-checked="false">
+                720p
+              </button>
+              <button class="quality-pill" type="button" data-quality="480" role="radio" aria-checked="false">
+                480p
+              </button>
+            </div>
+          </div>
+
+          <!-- Primary Download Button -->
+          <div class="social-submit-wrap">
+            <button id="socialDownloadBtn" class="btn btn--primary btn--lg btn--full" type="button">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span id="socialDownloadBtnLabel">Tải video ngay</span>
+            </button>
+          </div>
+
+          <!-- Save Folder Display -->
+          <div class="social-dir-section">
+            <span class="field-label">Thư mục lưu video tải về</span>
+            <div class="receive-dir-box">
+              <p id="socialSaveDir" class="video-path truncate" title="">—</p>
+              <button id="openSocialRootBtn" class="btn btn--secondary btn--sm" type="button">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+                <span>Mở thư mục tải</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Active Downloads / Queue Card -->
+        <section class="card" aria-labelledby="section-social-jobs-title">
+          <div class="card-header">
+            <h2 id="section-social-jobs-title">Hàng đợi &amp; tiến trình tải</h2>
+            <span id="socialJobsCountBadge" class="tag tag--muted mono">0</span>
+          </div>
+
+          <div id="socialJobsList" class="social-jobs-list" aria-live="polite">
+            <div class="history-empty">Chưa có tác vụ tải nào. Dán link phía trên để bắt đầu tải video.</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN: Downloaded Videos Library -->
+      <div class="social-col-library">
+        <section class="card" aria-labelledby="section-social-files-title">
+          <div class="card-header receive-files-header">
+            <div>
+              <h2 id="section-social-files-title">Thư viện video đã tải</h2>
+              <p id="socialSummaryText" class="receive-summary muted">Chưa có video nào được tải về</p>
+            </div>
+            <button id="refreshSocialBtn" class="btn-link" type="button">Làm mới</button>
+          </div>
+
+          <!-- Platform Filter Pills -->
+          <div id="socialFilterBar" class="filter-tabs" role="tablist" aria-label="Lọc video theo nền tảng">
+            <button class="filter-tab filter-tab--active" type="button" data-filter="all" role="tab" aria-selected="true">
+              <span>Tất cả</span>
+              <span id="socialFilterCountAll" class="filter-count mono">0</span>
+            </button>
+            <button class="filter-tab" type="button" data-filter="facebook" role="tab" aria-selected="false">
+              <span>Facebook</span>
+              <span id="socialFilterCountFacebook" class="filter-count mono">0</span>
+            </button>
+            <button class="filter-tab" type="button" data-filter="tiktok" role="tab" aria-selected="false">
+              <span>TikTok</span>
+              <span id="socialFilterCountTiktok" class="filter-count mono">0</span>
+            </button>
+            <button class="filter-tab" type="button" data-filter="threads" role="tab" aria-selected="false">
+              <span>Threads</span>
+              <span id="socialFilterCountThreads" class="filter-count mono">0</span>
+            </button>
+          </div>
+
+          <!-- Downloaded Videos Grid -->
+          <div id="socialFilesList" class="social-files-grid">
+            <div class="receive-empty">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="23 7 16 12 23 17 23 7" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+              <strong>Chưa có video nào được tải từ link</strong>
+              <span>Dán link Facebook, TikTok hoặc Threads ở bên trái để tải MP4 về máy — sau đó có thể nén ngay hoặc quét QR gửi sang điện thoại.</span>
+            </div>
           </div>
         </section>
       </div>

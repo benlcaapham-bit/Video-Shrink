@@ -128,6 +128,23 @@ function openFolderAndSelect(filePath) {
   });
 }
 
+function openFolder(folderPath) {
+  return new Promise((resolve, reject) => {
+    const safePath = String(folderPath).replace(/"/g, '');
+    try {
+      const proc = spawn('explorer.exe', [safePath], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      proc.on('error', (err) => reject(err));
+      proc.unref();
+      resolve();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 module.exports = {
   getLanIps,
   getPrimaryLanIp,
@@ -135,4 +152,5 @@ module.exports = {
   generateQrSvg,
   openNativeFileDialog,
   openFolderAndSelect,
+  openFolder,
 };
