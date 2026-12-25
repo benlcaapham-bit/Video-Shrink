@@ -12,13 +12,26 @@ const {
   sanitizeWindowsFilename,
 } = require('./threads');
 
-const SUPPORTED_PLATFORMS = ['facebook', 'tiktok', 'threads'];
+const SUPPORTED_PLATFORMS = ['facebook', 'tiktok', 'threads', 'youtube'];
+
+const ALLOWED_AUTH_MODES = ['none', 'file', 'browser'];
+const ALLOWED_AUTH_BROWSERS = ['firefox', 'chrome', 'edge', 'brave'];
 
 const QUALITY_FORMATS = {
   best: 'bv*+ba/b',
   '1080': 'bv*[height<=1080]+ba/b[height<=1080]/b',
   '720': 'bv*[height<=720]+ba/b[height<=720]/b',
   '480': 'bv*[height<=480]+ba/b[height<=480]/b',
+};
+
+const YOUTUBE_QUALITY_FORMATS = {
+  best: 'bv*[ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b',
+  '1080':
+    'bv*[height<=1080][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080][ext=mp4]/b[height<=1080]/b',
+  '720':
+    'bv*[height<=720][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720][ext=mp4]/b[height<=720]/b',
+  '480':
+    'bv*[height<=480][ext=mp4][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=480][ext=mp4]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480][ext=mp4]/b[height<=480]/b',
 };
 
 const VIDEO_EXTS = new Set(['.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.flv', '.ts']);
@@ -56,7 +69,7 @@ function parseSocialUrl(rawUrl) {
     throw createAppError(
       400,
       'INVALID_URL',
-      'Vui lòng nhập đường dẫn video từ Facebook, TikTok hoặc Threads.'
+      'Vui lòng nhập đường dẫn video từ Facebook, TikTok, Threads hoặc YouTube.'
     );
   }
 
@@ -67,7 +80,7 @@ function parseSocialUrl(rawUrl) {
     throw createAppError(
       400,
       'UNSUPPORTED_URL',
-      'Chỉ hỗ trợ link video từ Facebook, TikTok và Threads.'
+      'Chỉ hỗ trợ link video từ Facebook, TikTok, Threads và YouTube.'
     );
   }
 
@@ -75,7 +88,7 @@ function parseSocialUrl(rawUrl) {
     throw createAppError(
       400,
       'UNSUPPORTED_URL',
-      'Chỉ hỗ trợ link video từ Facebook, TikTok và Threads.'
+      'Chỉ hỗ trợ link video từ Facebook, TikTok, Threads và YouTube.'
     );
   }
 
@@ -88,13 +101,15 @@ function parseSocialUrl(rawUrl) {
     platform = 'tiktok';
   } else if (hostMatches(host, ['threads.net', 'threads.com'])) {
     platform = 'threads';
+  } else if (hostMatches(host, ['youtube.com', 'youtu.be'])) {
+    platform = 'youtube';
   }
 
   if (!platform) {
     throw createAppError(
       400,
       'UNSUPPORTED_PLATFORM',
-      'Chỉ hỗ trợ link video từ Facebook, TikTok và Threads.'
+      'Chỉ hỗ trợ link video từ Facebook, TikTok, Threads và YouTube.'
     );
   }
 
@@ -105,6 +120,20 @@ function parseSocialUrl(rawUrl) {
     normalizedUrl: originalUrl,
     platform,
   };
+}
+
+function detectPlatformFromFilename(fileName, sourceUrl) {
+  if (sourceUrl) {
+    try {
+      return parseSocialUrl(sourceUrl).platform;
+    } catch (_) {}
+  }
+  const lower = String(fileName || '').toLowerCase();
+  if (lower.includes('youtube') || lower.includes('youtu.be')) return 'youtube';
+  if (lower.includes('facebook') || lower.includes('fb.watch')) return 'facebook';
+  if (lower.includes('tiktok')) return 'tiktok';
+  if (lower.includes('threads')) return 'threads';
+  return 'unknown';
 }
 
 function normalizeQuality(rawQuality) {
@@ -180,9 +209,59 @@ function friendlyYtDlpError(stderrText, platform) {
   const text = String(stderrText || '');
   const lower = text.toLowerCase();
 
-  if (lower.includes('private') || lower.includes('login') || lower.includes('cookies') || lower.includes('sign in')) {
-    return 'Video ở chế độ riêng tư hoặc yêu cầu đăng nhập nên không thể tải công khai.';
+  // a) Browser cookie DB lock / decryption failure
+  if (
+    lower.includes('could not copy') ||
+    lower.includes('app-bound') ||
+    lower.includes('dpapi') ||
+    lower.includes('failed to decrypt') ||
+    lower.includes('cookie database')
+  ) {
+    return 'Không đọc được cookies trực tiếp từ trình duyệt đang mở (Windows/Chrome khóa cookies). Hãy dùng chế độ nạp file cookies.txt để ổn định hơn.';
   }
+
+  // b) YouTube bot-check / rate limit
+  if (
+    lower.includes('not a bot') ||
+    lower.includes('429') ||
+    lower.includes('too many requests')
+  ) {
+    return "YouTube đang yêu cầu xác minh đăng nhập (hoặc giới hạn tạm thời). Hãy mở mục 'Xác thực / Cookies' bên dưới để nạp file cookies.txt từ trình duyệt của bạn rồi thử lại.";
+  }
+
+  // c) Age-restricted
+  if (
+    lower.includes('confirm your age') ||
+    lower.includes('age-restricted') ||
+    lower.includes('sign in to confirm your age')
+  ) {
+    return "Video giới hạn độ tuổi. Hãy nạp file cookies.txt từ tài khoản đã đăng nhập ở mục 'Xác thực / Cookies' rồi thử lại.";
+  }
+
+  // d) Private / members-only
+  if (
+    lower.includes('private video') ||
+    lower.includes('this video is private') ||
+    lower.includes('members-only') ||
+    lower.includes('join this channel')
+  ) {
+    return 'Video ở chế độ riêng tư hoặc chỉ dành cho hội viên. Hãy nạp cookies.txt từ tài khoản có quyền xem video này.';
+  }
+
+  // e) Unavailable / deleted
+  if (
+    lower.includes('this video is unavailable') ||
+    lower.includes('video unavailable') ||
+    lower.includes('does not exist')
+  ) {
+    return 'Video không khả dụng (có thể đã bị xóa, link không đúng hoặc bị giới hạn khu vực).';
+  }
+
+  // f) Fallback generic login / cookies
+  if (lower.includes('login') || lower.includes('sign in') || lower.includes('cookies')) {
+    return "Nền tảng yêu cầu đăng nhập để tải video này. Hãy nạp file cookies.txt ở mục 'Xác thực / Cookies' rồi thử lại.";
+  }
+
   if (lower.includes('not available') || lower.includes('unavailable') || lower.includes('removed') || lower.includes('404')) {
     return 'Video không tồn tại, đã bị xóa hoặc bị giới hạn khu vực.';
   }
@@ -208,13 +287,19 @@ function friendlyYtDlpError(stderrText, platform) {
 }
 
 class SocialDownloaderService {
-  constructor({ downloadsDir, binDir, port = 8787 }) {
+  constructor({ downloadsDir, binDir, configDir, port = 8787 }) {
     this.downloadsDir = path.resolve(downloadsDir);
     this.binDir = path.resolve(binDir);
+    this.configDir = configDir
+      ? path.resolve(configDir)
+      : path.resolve(this.downloadsDir, '..', 'config');
+    this.authConfigPath = path.join(this.configDir, 'social-auth.json');
+    this.cookiesFilePath = path.join(this.configDir, 'cookies.txt');
     this.port = Number(port) || 8787;
 
     fs.mkdirSync(this.downloadsDir, { recursive: true });
     fs.mkdirSync(this.binDir, { recursive: true });
+    fs.mkdirSync(this.configDir, { recursive: true });
 
     this.jobs = new Map();
     this.activeProcs = new Map(); // jobId -> { proc, tempDir }
@@ -286,6 +371,184 @@ class SocialDownloaderService {
     return null;
   }
 
+  _readAuthConfig() {
+    const fallback = { mode: 'none', browser: '' };
+    if (!fs.existsSync(this.authConfigPath)) {
+      return fallback;
+    }
+    try {
+      const raw = fs.readFileSync(this.authConfigPath, 'utf8');
+      const parsed = JSON.parse(raw);
+      const mode =
+        parsed && typeof parsed.mode === 'string' && ALLOWED_AUTH_MODES.includes(parsed.mode)
+          ? parsed.mode
+          : 'none';
+      const browser =
+        parsed &&
+        typeof parsed.browser === 'string' &&
+        ALLOWED_AUTH_BROWSERS.includes(parsed.browser)
+          ? parsed.browser
+          : '';
+      return { mode, browser };
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  _writeAuthConfig(config) {
+    fs.mkdirSync(this.configDir, { recursive: true });
+    const mode = ALLOWED_AUTH_MODES.includes(config.mode) ? config.mode : 'none';
+    const browser = ALLOWED_AUTH_BROWSERS.includes(config.browser) ? config.browser : '';
+    fs.writeFileSync(
+      this.authConfigPath,
+      JSON.stringify({ mode, browser }, null, 2),
+      'utf8'
+    );
+  }
+
+  _getCookieFileMeta() {
+    try {
+      if (fs.existsSync(this.cookiesFilePath)) {
+        const stat = fs.statSync(this.cookiesFilePath);
+        if (stat.isFile() && stat.size > 0) {
+          return {
+            hasCookieFile: true,
+            cookieFileUpdatedAt: new Date(stat.mtimeMs || Date.now()).toISOString(),
+            cookieFileSize: stat.size,
+          };
+        }
+      }
+    } catch (_) {}
+    return {
+      hasCookieFile: false,
+      cookieFileUpdatedAt: null,
+      cookieFileSize: 0,
+    };
+  }
+
+  getAuthState() {
+    const cfg = this._readAuthConfig();
+    const fileMeta = this._getCookieFileMeta();
+    return {
+      mode: cfg.mode,
+      browser: cfg.browser,
+      hasCookieFile: fileMeta.hasCookieFile,
+      cookieFileUpdatedAt: fileMeta.cookieFileUpdatedAt,
+      cookieFileSize: fileMeta.cookieFileSize,
+    };
+  }
+
+  setAuthConfig({ mode, browser } = {}) {
+    const normalizedMode = typeof mode === 'string' ? mode.trim().toLowerCase() : '';
+    if (!ALLOWED_AUTH_MODES.includes(normalizedMode)) {
+      throw createAppError(
+        400,
+        'INVALID_AUTH_MODE',
+        'Chế độ xác thực không hợp lệ. Chỉ hỗ trợ none, file hoặc browser.'
+      );
+    }
+
+    const current = this._readAuthConfig();
+    let nextBrowser = current.browser;
+
+    if (browser !== undefined && browser !== null) {
+      const normalizedBrowser = String(browser).trim().toLowerCase();
+      if (normalizedBrowser === '') {
+        nextBrowser = '';
+      } else if (ALLOWED_AUTH_BROWSERS.includes(normalizedBrowser)) {
+        nextBrowser = normalizedBrowser;
+      } else {
+        throw createAppError(
+          400,
+          'INVALID_BROWSER',
+          'Trình duyệt không hợp lệ. Chỉ hỗ trợ firefox, chrome, edge hoặc brave.'
+        );
+      }
+    }
+
+    if (normalizedMode === 'browser' && !ALLOWED_AUTH_BROWSERS.includes(nextBrowser)) {
+      throw createAppError(
+        400,
+        'INVALID_BROWSER',
+        'Vui lòng chọn trình duyệt hợp lệ (firefox, chrome, edge hoặc brave).'
+      );
+    }
+
+    if (normalizedMode === 'file') {
+      const fileMeta = this._getCookieFileMeta();
+      if (!fileMeta.hasCookieFile) {
+        throw createAppError(
+          400,
+          'COOKIES_FILE_REQUIRED',
+          'Chưa có file cookies.txt. Vui lòng nạp file cookies.txt trước khi bật chế độ này.'
+        );
+      }
+    }
+
+    this._writeAuthConfig({ mode: normalizedMode, browser: nextBrowser });
+    return this.getAuthState();
+  }
+
+  saveCookiesFile(rawText) {
+    const text = typeof rawText === 'string' ? rawText.replace(/^\uFEFF/, '') : '';
+    const trimmed = text.trim();
+    if (!trimmed) {
+      throw createAppError(
+        400,
+        'INVALID_COOKIES_FILE',
+        'Nội dung file cookies.txt đang trống. Vui lòng chọn file cookies hợp lệ.'
+      );
+    }
+
+    const lines = trimmed.split(/\r?\n/);
+    const hasNetscapeHeader = lines.some((line) => {
+      const l = line.trim().toLowerCase();
+      return l.startsWith('# netscape') || l.startsWith('# http cookie file');
+    });
+    const hasTabCookieLine = lines.some((rawLine) => {
+      const line = rawLine.replace(/\r$/, '');
+      const trimmedLine = line.trim();
+      if (!trimmedLine) return false;
+      if (trimmedLine.startsWith('#') && !trimmedLine.startsWith('#HttpOnly_')) return false;
+      return line.split('\t').length >= 6;
+    });
+
+    if (!hasNetscapeHeader && !hasTabCookieLine) {
+      throw createAppError(
+        400,
+        'INVALID_COOKIES_FILE',
+        'File cookies không đúng định dạng Netscape (cần có dòng cookie phân tách bằng dấu Tab hoặc tiêu đề # Netscape / # HTTP Cookie File).'
+      );
+    }
+
+    fs.mkdirSync(this.configDir, { recursive: true });
+    fs.writeFileSync(this.cookiesFilePath, text, 'utf8');
+
+    const current = this._readAuthConfig();
+    this._writeAuthConfig({ mode: 'file', browser: current.browser });
+    return this.getAuthState();
+  }
+
+  deleteCookiesFile() {
+    try {
+      if (fs.existsSync(this.cookiesFilePath)) {
+        fs.unlinkSync(this.cookiesFilePath);
+      }
+    } catch (err) {
+      throw createAppError(
+        500,
+        'DELETE_COOKIES_FAILED',
+        `Không thể xóa file cookies.txt: ${err.message}`
+      );
+    }
+
+    const current = this._readAuthConfig();
+    if (current.mode === 'file') {
+      this._writeAuthConfig({ mode: 'none', browser: current.browser });
+    }
+    return this.getAuthState();
+  }
+
   async getStatus() {
     const info = await this.detectYtDlp(false);
     return {
@@ -294,6 +557,7 @@ class SocialDownloaderService {
       ytdlpVersion: info.ytdlpVersion,
       saveDir: this.downloadsDir,
       supportedPlatforms: [...SUPPORTED_PLATFORMS],
+      auth: this.getAuthState(),
     };
   }
 
@@ -384,7 +648,10 @@ class SocialDownloaderService {
         id,
         name: entry,
         title: (meta && meta.title) || (existing && existing.title) || path.basename(entry, ext),
-        platform: (meta && meta.platform) || (existing && existing.platform) || 'unknown',
+        platform:
+          (meta && meta.platform) ||
+          (existing && existing.platform) ||
+          detectPlatformFromFilename(entry, meta && meta.sourceUrl),
         sourceUrl: (meta && meta.sourceUrl) || (existing && existing.sourceUrl) || null,
         path: fullPath,
         sizeBytes: stat.size,
@@ -571,7 +838,8 @@ class SocialDownloaderService {
     const tempDir = path.join(this.downloadsDir, `.tmp_${job.id}`);
     fs.mkdirSync(tempDir, { recursive: true });
 
-    const formatSelector = QUALITY_FORMATS[job.quality] || QUALITY_FORMATS.best;
+    const formatTable = job.platform === 'youtube' ? YOUTUBE_QUALITY_FORMATS : QUALITY_FORMATS;
+    const formatSelector = formatTable[job.quality] || formatTable.best;
     const outputTemplate = `%(title).80B [%(id)s]_${jobToken}.%(ext)s`;
 
     const args = [
@@ -598,8 +866,20 @@ class SocialDownloaderService {
       'download:PROG|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s|%(progress._total_bytes_str)s|%(progress._total_bytes_estimate_str)s',
     ];
 
+    if (job.platform === 'youtube') {
+      const nodeRuntime = process.execPath ? `node:${process.execPath}` : 'node';
+      args.push('--js-runtimes', nodeRuntime);
+    }
+
     if (ffmpegLoc) {
       args.push('--ffmpeg-location', ffmpegLoc);
+    }
+
+    const auth = this._readAuthConfig();
+    if (auth.mode === 'file' && fs.existsSync(this.cookiesFilePath)) {
+      args.push('--cookies', this.cookiesFilePath);
+    } else if (auth.mode === 'browser' && ALLOWED_AUTH_BROWSERS.includes(auth.browser)) {
+      args.push('--cookies-from-browser', auth.browser);
     }
 
     args.push(targetUrl);
@@ -1069,7 +1349,12 @@ class SocialDownloaderService {
 module.exports = {
   SocialDownloaderService,
   SUPPORTED_PLATFORMS,
+  ALLOWED_AUTH_MODES,
+  ALLOWED_AUTH_BROWSERS,
   QUALITY_FORMATS,
+  YOUTUBE_QUALITY_FORMATS,
   parseSocialUrl,
+  detectPlatformFromFilename,
   normalizeQuality,
+  friendlyYtDlpError,
 };

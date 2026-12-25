@@ -74,6 +74,15 @@
     receivePollTimer: null,
     receiveReconnectTimer: null,
     socialStatus: null,
+    socialAuth: {
+      mode: 'none',
+      browser: 'firefox',
+      hasCookieFile: false,
+      cookieFileUpdatedAt: null,
+      cookieFileSize: 0,
+    },
+    socialAuthSelectedMode: 'none',
+    isSocialAuthSaving: false,
     socialQuality: 'best',
     socialJobs: [],
     socialFiles: [],
@@ -216,6 +225,17 @@
     socialDownloadBtnLabel: document.getElementById('socialDownloadBtnLabel'),
     socialSaveDir: document.getElementById('socialSaveDir'),
     openSocialRootBtn: document.getElementById('openSocialRootBtn'),
+    socialAuthDetails: document.getElementById('socialAuthDetails'),
+    socialAuthBadge: document.getElementById('socialAuthBadge'),
+    socialAuthModeGroup: document.getElementById('socialAuthModeGroup'),
+    socialAuthFilePanel: document.getElementById('socialAuthFilePanel'),
+    socialCookieFileInput: document.getElementById('socialCookieFileInput'),
+    socialCookiePickBtn: document.getElementById('socialCookiePickBtn'),
+    socialCookieDeleteBtn: document.getElementById('socialCookieDeleteBtn'),
+    socialCookieFileStatus: document.getElementById('socialCookieFileStatus'),
+    socialAuthBrowserPanel: document.getElementById('socialAuthBrowserPanel'),
+    socialAuthBrowserSelect: document.getElementById('socialAuthBrowserSelect'),
+    socialAuthSaveBrowserBtn: document.getElementById('socialAuthSaveBrowserBtn'),
     socialJobsCountBadge: document.getElementById('socialJobsCountBadge'),
     socialJobsList: document.getElementById('socialJobsList'),
     socialSummaryText: document.getElementById('socialSummaryText'),
@@ -225,6 +245,7 @@
     socialFilterCountFacebook: document.getElementById('socialFilterCountFacebook'),
     socialFilterCountTiktok: document.getElementById('socialFilterCountTiktok'),
     socialFilterCountThreads: document.getElementById('socialFilterCountThreads'),
+    socialFilterYoutubeCount: document.getElementById('socialFilterYoutubeCount'),
     socialFilesList: document.getElementById('socialFilesList'),
 
     toastContainer: document.getElementById('toastContainer'),
@@ -1401,6 +1422,9 @@
     if (isSocial && !state.socialStatus) {
       loadSocialStatus();
     }
+    if (isSocial) {
+      loadSocialAuth();
+    }
   }
 
   async function loadReceiveInfo() {
@@ -1742,7 +1766,7 @@
   }
 
   // =========================================================================
-  // Social Video Downloader (Facebook, TikTok, Threads)
+  // Social Video Downloader (Facebook, TikTok, Threads, YouTube)
   // =========================================================================
 
   function detectSocialPlatform(rawUrl) {
@@ -1772,6 +1796,13 @@
       ) {
         return 'threads';
       }
+      if (
+        host === 'youtube.com' ||
+        host.endsWith('.youtube.com') ||
+        host === 'youtu.be'
+      ) {
+        return 'youtube';
+      }
       return 'unknown';
     } catch {
       return 'unknown';
@@ -1786,6 +1817,8 @@
         return { label: 'TikTok', cls: 'platform-pill--tiktok' };
       case 'threads':
         return { label: 'Threads', cls: 'platform-pill--threads' };
+      case 'youtube':
+        return { label: 'YouTube', cls: 'platform-pill--youtube' };
       default:
         return { label: 'Khác', cls: 'platform-pill--unknown' };
     }
@@ -1894,6 +1927,216 @@
     }
   }
 
+  function getBrowserDisplayName(browser) {
+    switch (browser) {
+      case 'firefox':
+        return 'Firefox';
+      case 'edge':
+        return 'Edge';
+      case 'chrome':
+        return 'Chrome';
+      case 'brave':
+        return 'Brave';
+      default:
+        return browser || 'Trình duyệt';
+    }
+  }
+
+  function normalizeSocialAuth(data) {
+    const mode = data && (data.mode === 'file' || data.mode === 'browser' || data.mode === 'none')
+      ? data.mode
+      : 'none';
+    const browser = data && typeof data.browser === 'string' && data.browser
+      ? data.browser
+      : 'firefox';
+    return {
+      mode,
+      browser,
+      hasCookieFile: Boolean(data && data.hasCookieFile),
+      cookieFileUpdatedAt: (data && data.cookieFileUpdatedAt) || null,
+      cookieFileSize: Number(data && data.cookieFileSize) || 0,
+    };
+  }
+
+  function renderSocialAuth() {
+    const auth = state.socialAuth;
+    const viewMode = state.socialAuthSelectedMode || auth.mode || 'none';
+
+    // Update summary badge based on active saved backend mode
+    if (auth.mode === 'file') {
+      if (auth.hasCookieFile) {
+        el.socialAuthBadge.textContent = 'cookies.txt';
+        el.socialAuthBadge.className = 'tag tag--success';
+      } else {
+        el.socialAuthBadge.textContent = 'Chưa có cookies.txt';
+        el.socialAuthBadge.className = 'tag tag--warning';
+      }
+    } else if (auth.mode === 'browser') {
+      el.socialAuthBadge.textContent = `Cookies: ${getBrowserDisplayName(auth.browser)}`;
+      el.socialAuthBadge.className = 'tag tag--accent';
+    } else {
+      el.socialAuthBadge.textContent = 'Công khai';
+      el.socialAuthBadge.className = 'tag tag--muted';
+    }
+
+    // Mode buttons
+    el.socialAuthModeGroup.querySelectorAll('.social-auth-mode-btn').forEach((btn) => {
+      const active = btn.dataset.authMode === viewMode;
+      btn.classList.toggle('social-auth-mode-btn--active', active);
+      btn.setAttribute('aria-checked', String(active));
+      btn.disabled = state.isSocialAuthSaving;
+    });
+
+    // Sub-panels visibility
+    el.socialAuthFilePanel.classList.toggle('hidden', viewMode !== 'file');
+    el.socialAuthBrowserPanel.classList.toggle('hidden', viewMode !== 'browser');
+
+    // File status & delete button
+    if (auth.hasCookieFile) {
+      const timeStr = formatRelativeTime(auth.cookieFileUpdatedAt);
+      const sizeStr = formatBytes(auth.cookieFileSize);
+      el.socialCookieFileStatus.textContent = `Đã nạp cookies.txt (${sizeStr}${timeStr ? ` • ${timeStr}` : ''})`;
+      el.socialCookieFileStatus.className = 'social-auth-file-status social-auth-file-status--ok mono';
+      el.socialCookieDeleteBtn.classList.remove('hidden');
+    } else {
+      el.socialCookieFileStatus.textContent = 'Chưa có file cookies.txt nào được nạp.';
+      el.socialCookieFileStatus.className = 'social-auth-file-status muted';
+      el.socialCookieDeleteBtn.classList.add('hidden');
+    }
+
+    el.socialCookiePickBtn.disabled = state.isSocialAuthSaving;
+    el.socialCookieDeleteBtn.disabled = state.isSocialAuthSaving;
+
+    // Browser dropdown
+    if (auth.browser && [...el.socialAuthBrowserSelect.options].some((o) => o.value === auth.browser)) {
+      el.socialAuthBrowserSelect.value = auth.browser;
+    }
+    el.socialAuthBrowserSelect.disabled = state.isSocialAuthSaving;
+    el.socialAuthSaveBrowserBtn.disabled = state.isSocialAuthSaving;
+  }
+
+  async function loadSocialAuth() {
+    try {
+      const data = await apiFetch('/api/social/auth');
+      state.socialAuth = normalizeSocialAuth(data);
+      state.socialAuthSelectedMode = state.socialAuth.mode;
+      renderSocialAuth();
+    } catch {
+      // Keep default state if endpoint unavailable
+      renderSocialAuth();
+    }
+  }
+
+  async function saveSocialAuth(payload, successMsg) {
+    if (state.isSocialAuthSaving) return;
+    state.isSocialAuthSaving = true;
+    renderSocialAuth();
+    try {
+      const data = await apiFetch('/api/social/auth', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      state.socialAuth = normalizeSocialAuth(data);
+      state.socialAuthSelectedMode = state.socialAuth.mode;
+      if (successMsg) {
+        showToast(successMsg, 'success', 3000);
+      }
+    } catch (err) {
+      showToast(err.message || 'Không thể lưu cài đặt xác thực.', 'error', 4500);
+    } finally {
+      state.isSocialAuthSaving = false;
+      renderSocialAuth();
+    }
+  }
+
+  function handleSelectSocialAuthMode(mode) {
+    if (state.isSocialAuthSaving) return;
+    if (mode === 'none') {
+      state.socialAuthSelectedMode = 'none';
+      saveSocialAuth({ mode: 'none' }, 'Đã chuyển sang chế độ Công khai (không dùng cookies).');
+      return;
+    }
+    if (mode === 'file') {
+      state.socialAuthSelectedMode = 'file';
+      if (state.socialAuth.hasCookieFile) {
+        saveSocialAuth({ mode: 'file' }, 'Đã bật xác thực bằng file cookies.txt.');
+      } else {
+        renderSocialAuth();
+      }
+      return;
+    }
+    if (mode === 'browser') {
+      state.socialAuthSelectedMode = 'browser';
+      renderSocialAuth();
+    }
+  }
+
+  async function handleSocialCookieFileChange(file) {
+    if (!file || state.isSocialAuthSaving) return;
+    state.isSocialAuthSaving = true;
+    renderSocialAuth();
+    try {
+      const text = await file.text();
+      if (!text || !text.trim()) {
+        showToast('File cookies.txt đang trống.', 'warning');
+        return;
+      }
+      let data = await apiFetch('/api/social/auth/cookies-file', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        body: text,
+      });
+      if (data && data.hasCookieFile && data.mode !== 'file') {
+        data = await apiFetch('/api/social/auth', {
+          method: 'POST',
+          body: JSON.stringify({ mode: 'file' }),
+        });
+      }
+      state.socialAuth = normalizeSocialAuth(data);
+      state.socialAuthSelectedMode = state.socialAuth.mode || 'file';
+      showToast('Đã nạp file cookies.txt thành công!', 'success', 3200);
+    } catch (err) {
+      showToast(err.message || 'Không thể nạp file cookies.txt.', 'error', 5000);
+    } finally {
+      state.isSocialAuthSaving = false;
+      renderSocialAuth();
+    }
+  }
+
+  async function handleDeleteSocialCookieFile() {
+    if (state.isSocialAuthSaving) return;
+    state.isSocialAuthSaving = true;
+    renderSocialAuth();
+    try {
+      const data = await apiFetch('/api/social/auth/cookies-file', {
+        method: 'DELETE',
+      });
+      state.socialAuth = normalizeSocialAuth(data);
+      state.socialAuthSelectedMode = state.socialAuth.mode;
+      showToast('Đã xóa file cookies.txt.', 'info', 2800);
+    } catch (err) {
+      showToast(err.message || 'Không thể xóa file cookies.txt.', 'error', 4500);
+    } finally {
+      state.isSocialAuthSaving = false;
+      renderSocialAuth();
+    }
+  }
+
+  function handleSaveSocialAuthBrowser() {
+    const browser = el.socialAuthBrowserSelect.value || 'firefox';
+    saveSocialAuth(
+      { mode: 'browser', browser },
+      `Đã lưu chế độ lấy cookies từ ${getBrowserDisplayName(browser)}.`
+    );
+  }
+
+  function maybeAutoOpenSocialAuth(errorText) {
+    if (!errorText || !el.socialAuthDetails) return;
+    if (/cookies?/i.test(String(errorText))) {
+      el.socialAuthDetails.open = true;
+    }
+  }
+
   async function loadSocialJobs() {
     try {
       const data = await apiFetch('/api/social/jobs');
@@ -1998,6 +2241,7 @@
             showToast(`Tải xong: ${label}`, 'success', 4200);
           } else if (job.status === 'failed') {
             showToast(job.error || 'Tải video thất bại.', 'error', 5500);
+            maybeAutoOpenSocialAuth(job.error);
           }
         }
       } catch {
@@ -2091,14 +2335,14 @@
 
     const url = el.socialUrlInput.value.trim();
     if (!url) {
-      showToast('Vui lòng dán link video Facebook, TikTok hoặc Threads.', 'warning');
+      showToast('Vui lòng dán link video Facebook, TikTok, Threads hoặc YouTube.', 'warning');
       el.socialUrlInput.focus();
       return;
     }
 
     const detected = detectSocialPlatform(url);
     if (detected === 'unknown') {
-      showToast('Chỉ hỗ trợ link từ Facebook, TikTok hoặc Threads.', 'warning');
+      showToast('Chỉ hỗ trợ link video từ Facebook, TikTok, Threads và YouTube.', 'warning');
       el.socialUrlInput.focus();
       return;
     }
@@ -2129,6 +2373,7 @@
       }
     } catch (err) {
       showToast(err.message || 'Không thể bắt đầu tải video.', 'error', 5000);
+      maybeAutoOpenSocialAuth(err.message);
     } finally {
       state.isSocialSubmitting = false;
       updateSocialDownloadBtnState();
@@ -2300,12 +2545,14 @@
     const fb = all.filter((f) => f.platform === 'facebook');
     const tt = all.filter((f) => f.platform === 'tiktok');
     const th = all.filter((f) => f.platform === 'threads');
+    const yt = all.filter((f) => f.platform === 'youtube');
 
     el.socialCountBadge.textContent = String(all.length);
     el.socialFilterCountAll.textContent = String(all.length);
     el.socialFilterCountFacebook.textContent = String(fb.length);
     el.socialFilterCountTiktok.textContent = String(tt.length);
     el.socialFilterCountThreads.textContent = String(th.length);
+    el.socialFilterYoutubeCount.textContent = String(yt.length);
 
     if (all.length === 0) {
       el.socialSummaryText.textContent = 'Chưa có video nào được tải về';
@@ -2318,6 +2565,7 @@
     if (state.socialFilter === 'facebook') filtered = fb;
     else if (state.socialFilter === 'tiktok') filtered = tt;
     else if (state.socialFilter === 'threads') filtered = th;
+    else if (state.socialFilter === 'youtube') filtered = yt;
 
     el.socialFilesList.innerHTML = '';
 
@@ -2331,7 +2579,7 @@
             <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
           </svg>
           <strong>Chưa có video nào được tải từ link</strong>
-          <span>Dán link Facebook, TikTok hoặc Threads ở bên trái để tải MP4 về máy — sau đó có thể nén ngay hoặc quét QR gửi sang điện thoại.</span>
+          <span>Dán link Facebook, TikTok, Threads hoặc YouTube ở bên trái để tải MP4 về máy — sau đó có thể nén ngay hoặc quét QR gửi sang điện thoại.</span>
         `;
       } else {
         const platLabel = getPlatformMeta(state.socialFilter).label;
@@ -2673,8 +2921,30 @@
     });
     el.socialDownloadBtn.addEventListener('click', handleStartSocialDownload);
     el.openSocialRootBtn.addEventListener('click', handleOpenSocialRootFolder);
+
+    // Social Auth / Cookies controls
+    el.socialAuthModeGroup.querySelectorAll('.social-auth-mode-btn').forEach((btn) => {
+      btn.addEventListener('click', () => handleSelectSocialAuthMode(btn.dataset.authMode || 'none'));
+    });
+    el.socialCookiePickBtn.addEventListener('click', () => {
+      el.socialCookieFileInput.click();
+    });
+    el.socialCookieFileInput.addEventListener('change', (e) => {
+      const files = Array.from((e.target && e.target.files) || []);
+      const file = files[0];
+      if (file) handleSocialCookieFileChange(file);
+      try {
+        e.target.value = '';
+      } catch {
+        // ignore
+      }
+    });
+    el.socialCookieDeleteBtn.addEventListener('click', handleDeleteSocialCookieFile);
+    el.socialAuthSaveBrowserBtn.addEventListener('click', handleSaveSocialAuthBrowser);
+
     el.refreshSocialBtn.addEventListener('click', () => {
       loadSocialStatus();
+      loadSocialAuth();
       loadSocialJobs();
       loadSocialFiles();
     });
@@ -2697,6 +2967,7 @@
     loadReceiveFiles();
     startReceiveEvents();
     loadSocialStatus();
+    loadSocialAuth();
     loadSocialJobs();
     loadSocialFiles();
     startSocialEvents();

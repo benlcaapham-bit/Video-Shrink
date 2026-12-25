@@ -4,6 +4,15 @@
   const THEME_STORAGE_KEY = 'video-shrink-theme';
 
   let nextItemId = 1;
+  const processedFiles = new WeakSet();
+
+  const pickerWatch = {
+    activeInput: null,
+    gotFiles: false,
+    showWaitTimer: null,
+    pollTimers: [],
+    hintTimer: null,
+  };
 
   const state = {
     queue: [], // { id, file, status: 'queued'|'uploading'|'done'|'error'|'cancelled', loaded, total, speedBps, error, thumbUrl, serverFile }
@@ -24,6 +33,10 @@
     connIpPill: document.getElementById('connIpPill'),
 
     webviewBanner: document.getElementById('webviewBanner'),
+    iosWaitingBanner: document.getElementById('iosWaitingBanner'),
+    iosWaitingTitle: document.getElementById('iosWaitingTitle'),
+    iosWaitingDetail: document.getElementById('iosWaitingDetail'),
+    iosWaitingDismiss: document.getElementById('iosWaitingDismiss'),
     errorBanner: document.getElementById('errorBanner'),
     errorBannerTitle: document.getElementById('errorBannerTitle'),
     errorBannerDetail: document.getElementById('errorBannerDetail'),
@@ -136,8 +149,20 @@
     return 'other';
   }
 
-  function safeEncodeFileNameHeader(name) {
-    const fallback = `video_${Date.now()}.mp4`;
+  function synthesizeFileName(file, kind, index) {
+    const raw = (file && typeof file.name === 'string') ? file.name.trim() : '';
+    if (raw) return raw;
+    const stamp = Date.now();
+    const suffix = index ? `_${index}` : '';
+    if (kind === 'image') return `anh_${stamp}${suffix}.jpg`;
+    if (kind === 'video') return `video_${stamp}${suffix}.mp4`;
+    return `tep_${stamp}${suffix}.bin`;
+  }
+
+  function safeEncodeFileNameHeader(name, kind) {
+    const fallback = kind === 'image'
+      ? `anh_${Date.now()}.jpg`
+      : (kind === 'video' ? `video_${Date.now()}.mp4` : `tep_${Date.now()}.bin`);
     const raw = (typeof name === 'string' && name.trim()) ? name.trim() : fallback;
     try {
       return encodeURIComponent(raw);
@@ -231,11 +256,15 @@
       hideErrorBanner();
 
       let addedCount = 0;
-      files.forEach((file) => {
+      files.forEach((file, idx) => {
         if (!file) return;
         const kind = inferKind(file);
+        const displayName = synthesizeFileName(file, kind, idx + 1);
+        const safeSize = (typeof file.size === 'number' && Number.isFinite(file.size) && file.size >= 0)
+          ? file.size
+          : 0;
         let thumbUrl = null;
-        if (kind === 'image' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        if (kind === 'image' && safeSize > 0 && typeof URL !== 'undefined' && URL.createObjectURL) {
           try {
             thumbUrl = URL.createObjectURL(file);
           } catch {
@@ -246,10 +275,11 @@
         state.queue.push({
           id: nextItemId++,
           file,
+          displayName,
           kind,
           status: 'queued',
           loaded: 0,
-          total: Number(file.size) || 0,
+          total: safeSize,
           speedBps: 0,
           error: null,
           thumbUrl,
@@ -265,7 +295,7 @@
 
       el.summaryBanner.classList.add('hidden');
       renderQueue();
-      showToast(`Đã thêm ${addedCount} tệp — đang gửi lên máy tính...`, 'info', 2800);
+      showToast(`Đã chọn ${addedCount} tệp — đang bắt đầu gửi...`, 'info', 3000);
 
       try {
         el.queueSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -325,7 +355,7 @@
 
       xhr.open('POST', '/api/receive/upload', true);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.setRequestHeader('X-File-Name', safeEncodeFileNameHeader(item.file && item.file.name));
+      xhr.setRequestHeader('X-File-Name', safeEncodeFileNameHeader(item.displayName || (item.file && item.file.name), item.kind));
       xhr.setRequestHeader('X-File-Mime', safeMimeHeader(item.file && item.file.type));
 
       xhr.upload.onprogress = (ev) => {
@@ -541,7 +571,11 @@
     if (item.thumbUrl) {
       const img = document.createElement('img');
       img.src = item.thumbUrl;
-      img.alt = item.file.name || 'Ảnh';
+      img.alt = item.displayName || (item.file && item.file.name) || 'Ảnh';
+      img.onerror = () => {
+        img.remove();
+        box.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3" ry="3"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>';
+      };
       box.appendChild(img);
     } else if (item.kind === 'video') {
       box.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect></svg>';
@@ -575,7 +609,7 @@
 
       const name = document.createElement('div');
       name.className = 'q-name truncate';
-      name.textContent = item.file.name || 'Tệp không tên';
+      name.textContent = item.displayName || (item.file && item.file.name) || 'Tệp không tên';
 
       const meta = document.createElement('div');
       meta.className = 'q-meta mono';
@@ -742,28 +776,160 @@
   // Event Bindings & Boot
   // =========================================================================
 
+  function clearPickerWatchTimers() {
+    if (pickerWatch.showWaitTimer) {
+      clearTimeout(pickerWatch.showWaitTimer);
+      pickerWatch.showWaitTimer = null;
+    }
+    if (pickerWatch.pollTimers.length > 0) {
+      for (let i = 0; i < pickerWatch.pollTimers.length; i++) {
+        clearTimeout(pickerWatch.pollTimers[i]);
+      }
+      pickerWatch.pollTimers = [];
+    }
+    if (pickerWatch.hintTimer) {
+      clearTimeout(pickerWatch.hintTimer);
+      pickerWatch.hintTimer = null;
+    }
+  }
+
+  function showWaitingBanner(isSlowHint) {
+    if (!el.iosWaitingBanner) return;
+    if (el.iosWaitingTitle) {
+      el.iosWaitingTitle.textContent = isSlowHint
+        ? 'Vẫn đang chờ iPhone xử lý tệp...'
+        : 'Đang nhận tệp từ iPhone...';
+    }
+    if (el.iosWaitingDetail) {
+      el.iosWaitingDetail.textContent = isSlowHint
+        ? 'Nếu bạn chọn video lớn hoặc tải từ iCloud, hãy chờ thêm một chút. Nếu bạn đã bấm Hủy hoặc chờ quá lâu, hãy thử nút "Chọn từ ứng dụng Tệp (Files)" ở trên.'
+        : 'Nếu chọn nhiều ảnh/video lớn, iPhone có thể mất vài giây xử lý hoặc tải từ iCloud trước khi hiện lên.';
+    }
+    el.iosWaitingBanner.classList.remove('hidden');
+  }
+
+  function hideWaitingBanner() {
+    if (el.iosWaitingBanner) {
+      el.iosWaitingBanner.classList.add('hidden');
+    }
+  }
+
+  function collectUnprocessedFilesFromInput(inputEl) {
+    if (!inputEl || !inputEl.files || inputEl.files.length === 0) return [];
+    const snapshot = Array.from(inputEl.files);
+    const fresh = [];
+    for (let i = 0; i < snapshot.length; i++) {
+      const f = snapshot[i];
+      if (f && !processedFiles.has(f)) {
+        processedFiles.add(f);
+        fresh.push(f);
+      }
+    }
+    return fresh;
+  }
+
+  function handleFilesFromInput(inputEl) {
+    const freshFiles = collectUnprocessedFilesFromInput(inputEl);
+    if (freshFiles.length > 0) {
+      pickerWatch.gotFiles = true;
+      pickerWatch.activeInput = null;
+      clearPickerWatchTimers();
+      hideWaitingBanner();
+      addFilesToQueue(freshFiles);
+      return true;
+    }
+    return false;
+  }
+
+  function inspectPendingPickerInputs() {
+    if (pickerWatch.gotFiles) return true;
+    const candidates = [pickerWatch.activeInput, el.mediaInput, el.anyFileInput];
+    for (let i = 0; i < candidates.length; i++) {
+      const inp = candidates[i];
+      if (inp && handleFilesFromInput(inp)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function onReturnFromPicker() {
+    if (!pickerWatch.activeInput || pickerWatch.gotFiles) return;
+    clearPickerWatchTimers();
+
+    // Check immediately in case files are already attached
+    if (inspectPendingPickerInputs()) return;
+
+    // On iPhone, dismissing the Photo Library fires focus/visibilitychange immediately while iOS
+    // silently transcodes MOV/HEIC or downloads from iCloud for 3-30s BEFORE firing `change`.
+    // Show a clear pulsing status banner instead of falsely reporting "0 files".
+    pickerWatch.showWaitTimer = setTimeout(() => {
+      if (pickerWatch.activeInput && !pickerWatch.gotFiles) {
+        if (!inspectPendingPickerInputs()) {
+          showWaitingBanner(false);
+        }
+      }
+    }, 180);
+
+    // Gentle fallback polls in case a WebView populates input.files without dispatching `change`
+    const pollDelays = [600, 1800, 4000, 8000];
+    for (let i = 0; i < pollDelays.length; i++) {
+      const timerId = setTimeout(() => {
+        if (pickerWatch.activeInput && !pickerWatch.gotFiles) {
+          inspectPendingPickerInputs();
+        }
+      }, pollDelays[i]);
+      pickerWatch.pollTimers.push(timerId);
+    }
+
+    // After 10s without `change`, show a gentle hint (still keep listening in case iCloud finishes later)
+    pickerWatch.hintTimer = setTimeout(() => {
+      if (pickerWatch.activeInput && !pickerWatch.gotFiles) {
+        if (!inspectPendingPickerInputs()) {
+          showWaitingBanner(true);
+        }
+      }
+    }, 10000);
+  }
+
   function bindFileInput(inputEl) {
     if (!inputEl) return;
 
-    // Clear value BEFORE opening picker so re-selecting the same video always fires `change`,
-    // without clearing `input.value` mid-upload (which can invalidate file handles on some Android WebViews).
+    // IMPORTANT FOR iOS SAFARI: NEVER mutate `inputEl.value = ''` inside `click`!
+    // Clearing input.value during the tap event can cause iOS WebKit to drop the `change`
+    // event after the user selects multiple items and taps Add/✓ in the Photo Library.
+    // Value is only reset in `resetFileInputsIfIdle()` after uploads finish.
     inputEl.addEventListener('click', () => {
-      if (!state.isUploading) {
-        try {
-          inputEl.value = '';
-        } catch {
-          // ignore
-        }
-      }
+      clearPickerWatchTimers();
+      hideWaitingBanner();
+      pickerWatch.activeInput = inputEl;
+      pickerWatch.gotFiles = false;
     });
 
     inputEl.addEventListener('change', (e) => {
-      const target = e.target;
-      const files = Array.from((target && target.files) || []);
-      if (files.length > 0) {
-        addFilesToQueue(files);
-      } else {
-        showToast('Chưa có tệp nào được chọn. Nếu bạn vừa chọn video mà không vào, hãy thử "Chọn tệp bất kỳ".', 'info', 4200);
+      const target = (e && e.target) || inputEl;
+      handleFilesFromInput(target);
+    });
+
+    inputEl.addEventListener('input', (e) => {
+      const target = (e && e.target) || inputEl;
+      handleFilesFromInput(target);
+    });
+
+    // Supported in modern iOS Safari 17+ / Chrome when user taps Cancel in the picker
+    inputEl.addEventListener('cancel', () => {
+      clearPickerWatchTimers();
+      hideWaitingBanner();
+      pickerWatch.activeInput = null;
+      pickerWatch.gotFiles = false;
+    });
+  }
+
+  function bindPickerReturnFallbacks() {
+    window.addEventListener('focus', onReturnFromPicker);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        onReturnFromPicker();
       }
     });
   }
@@ -788,10 +954,19 @@
 
     bindFileInput(el.mediaInput);
     bindFileInput(el.anyFileInput);
+    bindPickerReturnFallbacks();
 
     el.cancelAllBtn.addEventListener('click', cancelAllActive);
     el.retryFailedBtn.addEventListener('click', retryAllFailed);
     el.clearDoneBtn.addEventListener('click', clearCompleted);
+
+    if (el.iosWaitingDismiss) {
+      el.iosWaitingDismiss.addEventListener('click', () => {
+        clearPickerWatchTimers();
+        hideWaitingBanner();
+        pickerWatch.activeInput = null;
+      });
+    }
   }
 
   function boot() {

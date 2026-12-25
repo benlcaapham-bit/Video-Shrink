@@ -1446,6 +1446,7 @@ button, input, select {
   border-radius: var(--radius-full);
   background: var(--surface-elevated);
   border: 1px solid var(--border);
+  white-space: nowrap;
 }
 
 .nav-tab--active .nav-tab-sub {
@@ -1713,7 +1714,7 @@ button, input, select {
 }
 
 /* ==========================================================================
-   Social Video Downloader View (Facebook · TikTok · Threads)
+   Social Video Downloader View (Facebook · TikTok · Threads · YouTube)
    ========================================================================== */
 
 .social-grid {
@@ -1798,6 +1799,24 @@ button, input, select {
   border-color: #0f172a;
 }
 
+.platform-pill--youtube {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.42);
+}
+
+[data-theme="light"] .platform-pill--youtube {
+  background: rgba(255, 0, 0, 0.1);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.36);
+}
+
+.social-thumb-platform.platform-pill--youtube {
+  background: rgba(220, 38, 38, 0.88);
+  color: #ffffff;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
 .platform-pill--unknown {
   background: var(--warning-soft);
   color: var(--warning-text);
@@ -1871,6 +1890,157 @@ button, input, select {
 .social-dir-section {
   padding-top: 14px;
   border-top: 1px solid var(--border);
+}
+
+/* Collapsible Authentication / Cookies Panel */
+.social-auth-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.social-auth-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  transition: background var(--transition), border-color var(--transition);
+  user-select: none;
+}
+
+.social-auth-summary::-webkit-details-marker {
+  display: none;
+}
+
+.social-auth-summary:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.social-auth-summary-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.social-auth-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform var(--transition);
+}
+
+.social-auth-panel[open] .social-auth-chevron {
+  transform: rotate(90deg);
+}
+
+.social-auth-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.social-auth-body {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.social-auth-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.social-auth-mode-btn {
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+  white-space: nowrap;
+}
+
+.social-auth-mode-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.social-auth-mode-btn--active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-text);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.social-auth-subpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.social-auth-file-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.social-auth-file-status {
+  font-size: 0.76rem;
+  line-height: 1.4;
+}
+
+.social-auth-file-status--ok {
+  color: var(--success-text);
+  font-weight: 600;
+}
+
+.social-auth-browser-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.social-auth-browser-row .select {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 0.8rem;
+}
+
+.social-auth-note {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.social-auth-note--warning {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  border-color: rgba(245, 158, 11, 0.28);
 }
 
 /* Active Downloads / Queue List */

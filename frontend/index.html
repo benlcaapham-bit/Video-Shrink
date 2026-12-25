@@ -106,7 +106,7 @@
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
           </svg>
           <span>Tải từ Link</span>
-          <span class="nav-tab-sub">FB · TikTok · Threads</span>
+          <span class="nav-tab-sub">FB · TikTok · Threads · YouTube</span>
           <span id="socialCountBadge" class="tab-badge mono">0</span>
         </button>
       </div>
@@ -615,12 +615,13 @@
             <span class="platform-pill platform-pill--facebook">Facebook</span>
             <span class="platform-pill platform-pill--tiktok">TikTok</span>
             <span class="platform-pill platform-pill--threads">Threads</span>
+            <span class="platform-pill platform-pill--youtube">YouTube</span>
             <span id="socialYtdlpVersion" class="social-engine-ver mono muted hidden"></span>
           </div>
 
           <!-- yt-dlp Unavailable Alert -->
           <div id="socialYtdlpAlert" class="alert alert--warning hidden" role="status">
-            <strong>Chưa tìm thấy yt-dlp trên máy.</strong> Vui lòng cài đặt <code>yt-dlp</code> (và thêm vào PATH) rồi khởi động lại ứng dụng để tải video từ Facebook, TikTok, Threads.
+            <strong>Chưa tìm thấy yt-dlp trên máy.</strong> Vui lòng cài đặt <code>yt-dlp</code> (và thêm vào PATH) rồi khởi động lại ứng dụng để tải video từ Facebook, TikTok, Threads và YouTube.
           </div>
 
           <!-- URL Input + Paste -->
@@ -634,7 +635,7 @@
                 id="socialUrlInput"
                 class="input"
                 type="url"
-                placeholder="Dán link bài viết Facebook, TikTok hoặc Threads..."
+                placeholder="Dán link video Facebook, TikTok, Threads hoặc YouTube..."
                 autocomplete="off"
                 spellcheck="false"
               />
@@ -692,6 +693,70 @@
               </button>
             </div>
           </div>
+
+          <!-- Collapsible Authentication / Cookies Panel -->
+          <details id="socialAuthDetails" class="social-auth-panel">
+            <summary class="social-auth-summary">
+              <span class="social-auth-summary-left">
+                <svg class="social-auth-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+                <span class="social-auth-title">Xác thực / Cookies (YouTube, FB yêu cầu đăng nhập)</span>
+              </span>
+              <span id="socialAuthBadge" class="tag tag--muted">Công khai</span>
+            </summary>
+
+            <div class="social-auth-body">
+              <!-- Mode Selector -->
+              <div id="socialAuthModeGroup" class="social-auth-modes" role="radiogroup" aria-label="Chế độ xác thực cookies">
+                <button class="social-auth-mode-btn social-auth-mode-btn--active" type="button" data-auth-mode="none" role="radio" aria-checked="true">
+                  Không dùng
+                </button>
+                <button class="social-auth-mode-btn" type="button" data-auth-mode="file" role="radio" aria-checked="false">
+                  File cookies.txt
+                </button>
+                <button class="social-auth-mode-btn" type="button" data-auth-mode="browser" role="radio" aria-checked="false">
+                  Từ trình duyệt
+                </button>
+              </div>
+
+              <!-- File cookies.txt Sub-panel -->
+              <div id="socialAuthFilePanel" class="social-auth-subpanel hidden">
+                <input id="socialCookieFileInput" type="file" accept=".txt" class="sr-only" />
+                <div class="social-auth-file-actions">
+                  <button id="socialCookiePickBtn" class="btn btn--secondary btn--sm" type="button">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="17 8 12 3 7 8" />
+                      <line x1="12" y1="3" x2="12" y2="15" />
+                    </svg>
+                    <span>Chọn file cookies.txt</span>
+                  </button>
+                  <button id="socialCookieDeleteBtn" class="btn btn--danger btn--sm hidden" type="button">
+                    Xóa file
+                  </button>
+                </div>
+                <p id="socialCookieFileStatus" class="social-auth-file-status muted">Chưa có file cookies.txt nào được nạp.</p>
+                <p class="social-auth-note">Khuyên dùng trên Windows: cài tiện ích 'Get cookies.txt LOCALLY' trên trình duyệt đã đăng nhập YouTube/FB, xuất file cookies.txt rồi nạp vào đây.</p>
+              </div>
+
+              <!-- Browser Cookies Sub-panel -->
+              <div id="socialAuthBrowserPanel" class="social-auth-subpanel hidden">
+                <div class="social-auth-browser-row">
+                  <select id="socialAuthBrowserSelect" class="select select--sm" aria-label="Chọn trình duyệt lấy cookies">
+                    <option value="firefox">Firefox (Khuyên dùng)</option>
+                    <option value="edge">Microsoft Edge</option>
+                    <option value="chrome">Google Chrome</option>
+                    <option value="brave">Brave</option>
+                  </select>
+                  <button id="socialAuthSaveBrowserBtn" class="btn btn--primary btn--sm" type="button">
+                    Lưu cài đặt
+                  </button>
+                </div>
+                <p class="social-auth-note social-auth-note--warning">Lưu ý: Chrome/Edge trên Windows có thể khóa cookies khi đang mở; nếu báo lỗi hãy dùng file cookies.txt.</p>
+              </div>
+            </div>
+          </details>
         </section>
 
         <!-- Active Downloads / Queue Card -->
@@ -736,6 +801,10 @@
               <span>Threads</span>
               <span id="socialFilterCountThreads" class="filter-count mono">0</span>
             </button>
+            <button class="filter-tab" type="button" data-filter="youtube" data-social-filter="youtube" role="tab" aria-selected="false">
+              <span>YouTube</span>
+              <span id="socialFilterYoutubeCount" class="filter-count mono">0</span>
+            </button>
           </div>
 
           <!-- Downloaded Videos Grid -->
@@ -746,7 +815,7 @@
                 <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
               </svg>
               <strong>Chưa có video nào được tải từ link</strong>
-              <span>Dán link Facebook, TikTok hoặc Threads ở bên trái để tải MP4 về máy — sau đó có thể nén ngay hoặc quét QR gửi sang điện thoại.</span>
+              <span>Dán link Facebook, TikTok, Threads hoặc YouTube ở bên trái để tải MP4 về máy — sau đó có thể nén ngay hoặc quét QR gửi sang điện thoại.</span>
             </div>
           </div>
         </section>

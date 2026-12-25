@@ -11,6 +11,8 @@ backend/received/*
 !backend/received/.gitkeep
 backend/downloads/*
 !backend/downloads/.gitkeep
+backend/config/*
+!backend/config/.gitkeep
 backend/bin/*.exe
 
 # Logs & OS files

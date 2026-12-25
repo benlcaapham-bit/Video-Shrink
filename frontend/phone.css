@@ -149,6 +149,7 @@ button {
    ========================================================================== */
 
 .phone-shell {
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -300,6 +301,21 @@ button {
   gap: 12px;
 }
 
+.picker-file-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .picker-primary {
   position: relative;
   overflow: hidden;
@@ -318,29 +334,12 @@ button {
   box-shadow: 0 8px 22px rgba(99, 102, 241, 0.34);
   transition: transform 100ms ease, opacity var(--transition);
   user-select: none;
-}
-
-.picker-primary:focus-within {
-  outline: 2px solid #ffffff;
-  outline-offset: 2px;
+  -webkit-user-select: none;
+  touch-action: manipulation;
 }
 
 .picker-primary:active {
   transform: scale(0.985);
-}
-
-.picker-file-overlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  z-index: 2;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: 16px;
 }
 
 .picker-icon {
@@ -369,10 +368,10 @@ button {
   overflow: hidden;
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 9px;
-  min-height: 48px;
-  padding: 12px 16px;
+  justify-content: flex-start;
+  gap: 11px;
+  min-height: 56px;
+  padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--surface-elevated);
   border: 1px solid var(--border-strong);
@@ -381,12 +380,35 @@ button {
   font-weight: 600;
   cursor: pointer;
   user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
   transition: background var(--transition), transform 100ms ease;
 }
 
-.picker-secondary:focus-within {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+.picker-secondary-icon {
+  flex-shrink: 0;
+  color: var(--primary-text);
+}
+
+.picker-secondary-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  min-width: 0;
+}
+
+.picker-secondary-text strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.picker-secondary-text small {
+  font-size: 0.74rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.35;
 }
 
 .picker-secondary:active {
@@ -431,6 +453,37 @@ button {
 
 .notice-banner--err strong {
   color: var(--danger-text);
+}
+
+.notice-banner--wait {
+  align-items: center;
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+}
+
+.notice-banner--wait strong {
+  color: var(--primary-text);
+}
+
+.notice-banner--wait .notice-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.wait-spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--primary-border);
+  border-top-color: var(--primary);
+  flex-shrink: 0;
+  animation: phone-spin 0.85s linear infinite;
+}
+
+@keyframes phone-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .notice-banner-icon {

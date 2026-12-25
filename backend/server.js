@@ -30,12 +30,14 @@ const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const OUTPUTS_DIR = path.join(__dirname, 'outputs');
 const RECEIVED_DIR = path.join(__dirname, 'received');
 const DOWNLOADS_DIR = path.join(__dirname, 'downloads');
+const CONFIG_DIR = path.join(__dirname, 'config');
 const BIN_DIR = path.join(__dirname, 'bin');
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(OUTPUTS_DIR, { recursive: true });
 fs.mkdirSync(RECEIVED_DIR, { recursive: true });
 fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+fs.mkdirSync(CONFIG_DIR, { recursive: true });
 
 const manager = new CompressionManager({
   uploadsDir: UPLOADS_DIR,
@@ -50,6 +52,7 @@ const receiver = new ReceiverService({
 const downloader = new SocialDownloaderService({
   downloadsDir: DOWNLOADS_DIR,
   binDir: BIN_DIR,
+  configDir: CONFIG_DIR,
   port: PORT,
 });
 
@@ -418,10 +421,13 @@ app.post('/api/jobs/:jobId/open-folder', async (req, res) => {
 // 6. Phone -> PC Fast Transfer (Chuyển ảnh & video từ điện thoại lên máy tính)
 // ============================================================================
 
-// 6a. Mobile Upload Page
+// 6a. Mobile Upload Page (no-store so phones always load the latest version on refresh)
 app.get('/receive', (_req, res) => {
   const phoneHtmlPath = path.join(FRONTEND_DIR, 'phone.html');
-  return res.sendFile(phoneHtmlPath, (err) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  return res.sendFile(phoneHtmlPath, { cacheControl: false }, (err) => {
     if (err && !res.headersSent) {
       return sendError(res, 404, 'FILE_NOT_FOUND', 'Không tìm thấy trang tải lên cho điện thoại.');
     }
@@ -594,7 +600,7 @@ app.delete('/api/receive/files/:id', (req, res) => {
 });
 
 // ============================================================================
-// 7. Social Video Downloader (Facebook, TikTok, Threads)
+// 7. Social Video Downloader (Facebook, TikTok, Threads, YouTube)
 // ============================================================================
 
 // 7a. Downloader Status & Capabilities
@@ -602,6 +608,48 @@ app.get('/api/social/status', async (_req, res) => {
   try {
     const status = await downloader.getStatus();
     return res.json(status);
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+// 7a-2. Social Auth Settings (Optional yt-dlp cookies)
+app.get('/api/social/auth', (_req, res) => {
+  try {
+    const authState = downloader.getAuthState();
+    return res.json({ ok: true, ...authState });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+app.post('/api/social/auth', (req, res) => {
+  try {
+    const authState = downloader.setAuthConfig(req.body || {});
+    return res.json({ ok: true, ...authState });
+  } catch (err) {
+    return handleRouteError(res, err);
+  }
+});
+
+app.post(
+  '/api/social/auth/cookies-file',
+  express.text({ type: '*/*', limit: '5mb' }),
+  (req, res) => {
+    try {
+      const rawText = typeof req.body === 'string' ? req.body : '';
+      const authState = downloader.saveCookiesFile(rawText);
+      return res.json({ ok: true, ...authState });
+    } catch (err) {
+      return handleRouteError(res, err);
+    }
+  }
+);
+
+app.delete('/api/social/auth/cookies-file', (_req, res) => {
+  try {
+    const authState = downloader.deleteCookiesFile();
+    return res.json({ ok: true, ...authState });
   } catch (err) {
     return handleRouteError(res, err);
   }
@@ -742,8 +790,19 @@ app.use('/api', (_req, res) => {
   return sendError(res, 404, 'INVALID_INPUT', 'API endpoint không tồn tại.');
 });
 
-// Serve static frontend
-app.use(express.static(FRONTEND_DIR));
+// Serve static frontend (prevent stale mobile cache for phone.html / phone.js / phone.css)
+app.use(
+  express.static(FRONTEND_DIR, {
+    setHeaders(res, filePath) {
+      const base = path.basename(filePath).toLowerCase();
+      if (base === 'phone.html' || base === 'phone.js' || base === 'phone.css') {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+    },
+  })
+);
 
 // Error-handling middleware (e.g., malformed JSON)
 app.use((err, _req, res, _next) => {
